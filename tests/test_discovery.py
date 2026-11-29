@@ -373,5 +373,5 @@ async def test_discovery_scan_handles_empty_result(hass, mocker):
 
 def test_module_exposes_expected_intervals():
     """Guard the cadences against accidental change."""
-    assert discovery.SWEEP_INTERVAL.total_seconds() == 60
+    assert discovery.SWEEP_INTERVAL.total_seconds() == 20
     assert discovery.SCAN_INTERVAL.total_seconds() == 600

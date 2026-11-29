@@ -343,7 +343,10 @@ contradicts your instinct, trust the note.
   it never went looking for.
 - A DHCP reshuffle moves every device at once. The sweep handles it, but only
   for entries it considers unreachable, which is why the staleness test above is
-  what makes the recovery work at all.
+  what makes the recovery work at all. On 29/11/2026 a router restart gave ten
+  devices new addresses; with a sweep every 60 s they came back one minute at a
+  time, up to 3 min later, and the owner blamed the internet. The sweep now runs
+  every 20 s. A fixed address per device in the router's DHCP avoids the wait.
 - Known and unfixed: the sweep once accepted `192.168.0.3` — an address from a
   subnet this network does not use — for a device, and corrected itself two
   minutes later. Nothing validates that a discovered address is on the same

@@ -51,8 +51,9 @@ _LOGGER = logging.getLogger(__name__)
 
 # How often to look for unreachable devices. Reachable devices are skipped, so
 # a healthy system generates no scan traffic; an unreachable device is normally
-# relocated on the first sweep after it drops.
-SWEEP_INTERVAL = timedelta(seconds=60)
+# relocated on the first sweep after it drops. The listen is passive and lasts
+# up to 18 s, so 20 s keeps it listening almost without gaps while one is missing.
+SWEEP_INTERVAL = timedelta(seconds=20)
 
 # How often to run the full network scan (product-id check + new-device
 # discovery). Infrequent, since neither action is time critical.
