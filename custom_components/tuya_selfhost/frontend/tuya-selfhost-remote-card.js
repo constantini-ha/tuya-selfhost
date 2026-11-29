@@ -35,11 +35,11 @@ const STYLE = `
   .empty { padding: 0 16px 16px; color: var(--secondary-text-color); }
 `;
 
-// The air conditioner card is the remote page itself, filling the card.
+// The air conditioner card is the remote page itself, on the theme's own card surface.
 const AC_CARD_STYLE = `
   ${REMOTE_CSS}
-  ha-card { background: none; box-shadow: none; border: none; overflow: hidden; }
-  .remote { width: auto; margin: 0; border-radius: var(--ha-card-border-radius, 24px); }
+  ha-card { overflow: hidden; }
+  .remote { width: auto; margin: 0; background: none; border: none; box-shadow: none; }
 `;
 
 class TuyaSelfhostRemoteCard extends HTMLElement {

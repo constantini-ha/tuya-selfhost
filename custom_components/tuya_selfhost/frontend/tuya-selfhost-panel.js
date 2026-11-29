@@ -99,7 +99,7 @@ ${REMOTE_CSS}
 .acset.head { color:var(--secondary-text-color); font-size:.8em }
 .acset .c { display:flex; justify-content:center; text-align:center }
 .tools { display:flex; justify-content:center; gap:1px; margin-top:3px }
-.tools button { border:none; background:transparent; color:#7D879C; cursor:pointer;
+.tools button { border:none; background:transparent; color:var(--secondary-text-color); cursor:pointer;
   font:inherit; font-size:11px; padding:1px 3px }
 .tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; padding:4px 0 }
 .tilewrap { text-align:center }

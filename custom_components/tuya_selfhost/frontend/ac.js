@@ -14,30 +14,36 @@ export const AC_MODE_ICONS = {
 };
 
 export const REMOTE_CSS = `
-/* the remote itself */
+/* the remote itself, drawn from the theme colors so it follows light and dark */
 .remote { width:300px; margin:8px auto 0; border-radius:34px; padding:22px 20px 26px;
-  background:linear-gradient(170deg,#2B3040,#171A23); box-shadow:0 18px 38px rgba(0,0,0,.42);
-  border:1px solid rgba(255,255,255,.07) }
+  --rm-key:color-mix(in srgb, var(--primary-text-color) 6%, var(--card-background-color));
+  --rm-key-bg:linear-gradient(180deg,rgba(255,255,255,.1),rgba(0,0,0,.06)), var(--rm-key);
+  --rm-edge:color-mix(in srgb, black 13%, var(--rm-key));
+  background:linear-gradient(170deg, var(--card-background-color), var(--secondary-background-color));
+  box-shadow:0 18px 38px -16px rgba(0,0,0,.4); border:1px solid var(--divider-color);
+  color:var(--primary-text-color) }
 .remote .brand { display:flex; align-items:center; justify-content:space-between;
-  color:#8E97AC; font-size:11px; letter-spacing:.14em; text-transform:uppercase;
+  color:var(--secondary-text-color); font-size:11px; letter-spacing:.14em; text-transform:uppercase;
   margin-bottom:14px }
-.remote .screen { background:#0E1016; border-radius:14px; padding:12px 14px; margin-bottom:18px;
-  color:#9FE8FF; font-family:ui-monospace,Menlo,monospace; font-size:13px; min-height:19px;
-  box-shadow:inset 0 2px 8px rgba(0,0,0,.6) }
+.remote .screen { background:var(--primary-background-color); border-radius:14px; padding:12px 14px;
+  margin-bottom:18px; color:var(--dark-primary-color, var(--primary-color));
+  font-family:ui-monospace,Menlo,monospace; font-size:13px; min-height:19px;
+  box-shadow:inset 0 2px 6px rgba(0,0,0,.18) }
 .keys { display:grid; gap:12px; justify-items:center }
 .keyslot { position:relative; width:100% }
 .key { width:100%; aspect-ratio:1; display:flex; flex-direction:column; align-items:center;
   justify-content:center; gap:4px; border:none; border-radius:50%; cursor:pointer;
-  background:linear-gradient(180deg,#3B4256,#272C3A); color:#E8ECF6; font:inherit; font-size:10px;
-  box-shadow:0 3px 0 #171A23, 0 6px 10px rgba(0,0,0,.35) }
-.key:active { transform:translateY(3px); box-shadow:0 0 0 #171A23, 0 2px 6px rgba(0,0,0,.4) }
+  background:var(--rm-key-bg); color:var(--primary-text-color); font:inherit; font-size:10px;
+  box-shadow:0 3px 0 var(--rm-edge), 0 6px 12px rgba(0,0,0,.1) }
+.key:active { transform:translateY(3px); box-shadow:0 0 0 var(--rm-edge), 0 2px 6px rgba(0,0,0,.12) }
 .key ha-icon { --mdc-icon-size:24px }
-.key.blank { background:rgba(255,255,255,.04); box-shadow:none; border:1px dashed rgba(255,255,255,.18);
-  color:#6B728C }
-.key.untaught { background:linear-gradient(180deg,#3B4256,#272C3A); opacity:.55 }
+.key.blank { background:color-mix(in srgb, var(--primary-text-color) 4%, transparent); box-shadow:none;
+  border:1px dashed color-mix(in srgb, var(--primary-text-color) 22%, transparent);
+  color:var(--secondary-text-color) }
+.key.untaught { background:var(--rm-key-bg); opacity:.55 }
 .key span { max-width:92%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
 .ac-screen { display:flex; flex-direction:column; align-items:center; gap:2px; padding:16px 14px }
-.ac-screen.off { color:#4D6B78 }
+.ac-screen.off { color:var(--secondary-text-color) }
 .ac-temp { font-size:56px; line-height:1; font-weight:300; letter-spacing:-.02em;
   font-variant-numeric:tabular-nums }
 .ac-temp small { font-size:16px; vertical-align:top; margin-left:2px }
@@ -46,7 +52,7 @@ export const REMOTE_CSS = `
 .ac-row.wide { grid-template-columns:1fr 1fr; margin-bottom:6px }
 .key.pillkey { aspect-ratio:auto; border-radius:16px; padding:12px 8px; font-size:11px }
 .key:disabled { opacity:.4; cursor:default; transform:none }
-.key.power.on { background:linear-gradient(180deg,#2E9E7A,#1F7559) }
+.key.power.on { background:linear-gradient(180deg,#2E9E7A,#1F7559); color:#fff }
 `;
 
 export function acOf(hass, controlId) {

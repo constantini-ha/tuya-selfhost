@@ -103,6 +103,10 @@ contradicts your instinct, trust the note.
   sidebar button itself by firing `hass-toggle-menu`.
 - Style against theme variables (`--primary-color`, `--divider-color`,
   `--secondary-text-color`, …). The panel must look right under any theme.
+  The learned remote and the air conditioner card were once drawn as a fixed
+  dark remote and the owner complained it ignored his light theme (29/11/2026):
+  `REMOTE_CSS` now derives every surface from the theme with `color-mix`, and
+  the card sits on the theme's own `ha-card` surface.
 - Icon buttons in the top bar are styled by `.bar button.menu`; that selector is
   scoped to the bar, so an icon button anywhere else needs `.icon` or it renders
   with the browser's default border.
