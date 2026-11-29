@@ -67,6 +67,7 @@ const CSS = `
     linear-gradient(to right, #f00, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00) }
   .pad.white { height:150px;
     background:linear-gradient(to right, #f6c25f, #fbe3ae 30%, #fff 55%, #e5f0ff 80%, #c6ddff) }
+  .knob[hidden] { display:none }
   .knob { position:absolute; width:34px; height:34px; margin:-17px 0 0 -17px; border-radius:50%;
     border:3px solid #fff; box-shadow:0 2px 8px rgba(0,0,0,.35); background:var(--k); pointer-events:none }
   .label { font-size:13px; color:var(--secondary-text-color) }
@@ -108,8 +109,10 @@ export function lightColor(state) {
   return a.rgb_color ? `rgb(${a.rgb_color.join(",")})` : "#ffd27a";
 }
 
+const silent = (state) => !state || state.state === "unavailable" || state.state === "unknown";
+
 export function lightSummary(hass, state) {
-  if (!state || state.state === "unavailable") return "—";
+  if (silent(state)) return t(hass, "offline");
   if (state.state !== "on") return t(hass, "light_off");
   const a = state.attributes;
   const pct = a.brightness ? `${Math.round((a.brightness / 255) * 100)}%` : "";
@@ -223,7 +226,7 @@ class TuyaSelfhostLight extends HTMLElement {
       return;
     }
     if (this._held && Date.now() > this._held.until) this._held = null;
-    const gone = st.state === "unavailable";
+    const gone = silent(st);
     if (this._hero) box.appendChild(this._heroRow(st, gone));
 
     const tabs = [["color", "light_tab_color"], ["white", "light_tab_white"]];
@@ -362,11 +365,13 @@ class TuyaSelfhostLight extends HTMLElement {
     const knob = document.createElement("span");
     knob.className = "knob";
     const place = (hue, sat) => {
+      knob.hidden = false;
       knob.style.left = `${(hue / 360) * 100}%`;
       knob.style.top = `${100 - sat}%`;
       knob.style.setProperty("--k", `hsl(${hue} ${sat}% ${100 - sat / 2}%)`);
     };
     place(h, s);
+    knob.hidden = !(this._held && this._held.hs_color) && !a.hs_color;
     pad.appendChild(knob);
     this._wirePad(pad, (x, y) => {
       const value = [Math.round(x * 360) % 360, Math.round((1 - y) * 100)];

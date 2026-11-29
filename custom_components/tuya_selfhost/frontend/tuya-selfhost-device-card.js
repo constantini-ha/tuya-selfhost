@@ -487,7 +487,7 @@ class TuyaSelfhostDeviceCard extends HTMLElement {
     const power = document.createElement("button");
     power.className = on ? "power on" : "power";
     power.title = t(this._hass, on ? "light_turn_off" : "light_turn_on");
-    power.disabled = !st || st.state === "unavailable";
+    power.disabled = !st || st.state === "unavailable" || st.state === "unknown";
     power.innerHTML = `<ha-icon icon="mdi:power"></ha-icon>`;
     power.addEventListener("click", (ev) => {
       ev.stopPropagation();
