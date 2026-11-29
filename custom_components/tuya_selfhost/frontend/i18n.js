@@ -166,6 +166,10 @@ const STRINGS = {
     account_added: "{name} added.",
     account_failed: "Could not add {name}: {err}",
     account_fail_connection: "it did not answer on the home network",
+    account_fail_not_on_lan:
+      "it is online but not on Home Assistant's network: it is probably on the guest Wi-Fi or another router. Connect it to the main Wi-Fi in the Tuya app and try again",
+    account_fail_other_internet:
+      "it is on another internet connection (another router or provider), outside Home Assistant's network. Connect it to the main Wi-Fi in the Tuya app and try again",
     account_fail_exists: "it is already set up",
     account_fail_busy: "another set-up is open for it",
     account_fail_unsupported: "this model is not supported yet",
@@ -575,6 +579,10 @@ const STRINGS = {
     account_added: "{name} adicionado.",
     account_failed: "Não deu para adicionar {name}: {err}",
     account_fail_connection: "ele não respondeu na rede de casa",
+    account_fail_not_on_lan:
+      "ele está online, mas não aparece na rede do Home Assistant: deve estar no Wi-Fi de convidados ou em outro roteador. Conecte-o ao Wi-Fi principal pelo app da Tuya e tente de novo",
+    account_fail_other_internet:
+      "ele está ligado em outra internet (outro roteador ou provedor), fora da rede do Home Assistant. Conecte-o ao Wi-Fi principal pelo app da Tuya e tente de novo",
     account_fail_exists: "ele já está configurado",
     account_fail_busy: "já existe uma configuração aberta para ele",
     account_fail_unsupported: "esse modelo ainda não é suportado",
@@ -984,6 +992,10 @@ const STRINGS = {
     account_added: "{name} añadido.",
     account_failed: "No se pudo añadir {name}: {err}",
     account_fail_connection: "no respondió en la red de casa",
+    account_fail_not_on_lan:
+      "está en línea, pero no aparece en la red de Home Assistant: debe estar en el Wi-Fi de invitados o en otro router. Conéctalo al Wi-Fi principal en la app de Tuya y vuelve a intentar",
+    account_fail_other_internet:
+      "está conectado a otra internet (otro router o proveedor), fuera de la red de Home Assistant. Conéctalo al Wi-Fi principal en la app de Tuya y vuelve a intentar",
     account_fail_exists: "ya está configurado",
     account_fail_busy: "ya hay una configuración abierta para él",
     account_fail_unsupported: "este modelo aún no es compatible",

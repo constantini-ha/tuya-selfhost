@@ -26,11 +26,15 @@ import socket
 import time
 
 import tinytuya
+from tinytuya import scanner as tuya_scanner
 
 _LOGGER = logging.getLogger(__name__)
 
 BROADCAST_PORTS = (6666, 6667, 6699)
 DEFAULT_TIMEOUT = 18.0
+# Protocol 3.5 devices may stay silent until an app asks on port 7000; setup asks, the sweep only listens.
+ASK_PORT = 7000
+ASK_EVERY = 5.0
 
 
 def _parse(raw: bytes) -> dict | None:
@@ -49,7 +53,7 @@ def _parse(raw: bytes) -> dict | None:
 
 
 def scan_devices(
-    wanted_ids: set | None = None, timeout: float = DEFAULT_TIMEOUT
+    wanted_ids: set | None = None, timeout: float = DEFAULT_TIMEOUT, ask: bool = False
 ) -> dict:
     """Listen for Tuya broadcasts and return ``{gwId: info}``.
 
@@ -61,7 +65,7 @@ def scan_devices(
     sel = selectors.DefaultSelector()
     socks = []
     try:
-        for port in BROADCAST_PORTS:
+        for port in BROADCAST_PORTS + ((ASK_PORT,) if ask else ()):
             try:
                 sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
                 sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -76,10 +80,15 @@ def scan_devices(
             return found
 
         deadline = time.monotonic() + timeout
+        next_ask = 0.0
         while True:
-            remaining = deadline - time.monotonic()
+            now = time.monotonic()
+            remaining = deadline - now
             if remaining <= 0:
                 break
+            if ask and now >= next_ask:
+                _ask()
+                next_ask = now + ASK_EVERY
             for key, _ in sel.select(timeout=min(remaining, 1.0)):
                 try:
                     raw, addr = key.fileobj.recvfrom(4096)
@@ -102,9 +111,16 @@ def scan_devices(
     return found
 
 
+def _ask() -> None:
+    try:
+        tuya_scanner.send_discovery_request()
+    except Exception as err:  # noqa: BLE001
+        _LOGGER.debug("Discovery request failed: %s", err)
+
+
 def find_device(device_id: str, timeout: float = DEFAULT_TIMEOUT) -> dict:
     """Locate one device by id; mirrors ``tinytuya.find_device``'s shape."""
-    found = scan_devices({device_id}, timeout)
+    found = scan_devices({device_id}, timeout, ask=True)
     info = found.get(device_id)
     if not info:
         return {"ip": None, "version": ""}

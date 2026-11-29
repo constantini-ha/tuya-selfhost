@@ -347,6 +347,12 @@ contradicts your instinct, trust the note.
   devices new addresses; with a sweep every 60 s they came back one minute at a
   time, up to 3 min later, and the owner blamed the internet. The sweep now runs
   every 20 s. A fixed address per device in the router's DHCP avoids the wait.
+- Adding from the account fails with `not_on_lan` or `other_internet` when the
+  LAN scan cannot find an online device (29/11/2026, "Luz guarita": not on
+  172.16.0.0/24 at all, not even to port 6668). The cloud's `ip` is the public
+  address, so one unlike the configured devices' means another internet. Setup
+  scans also ask on port 7000 (`find_device`, `ask=True`) for protocol 3.5
+  devices that stay silent; the sweep only listens.
 - The vendored `TuyaBLEDevice.get_or_create_datapoint` was an empty stub that
   returned None, so a Bluetooth write to a datapoint the device had not reported
   (the IR blaster's send datapoint, always) died with `'NoneType' object has no

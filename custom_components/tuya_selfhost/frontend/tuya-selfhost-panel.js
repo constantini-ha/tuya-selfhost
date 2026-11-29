@@ -1723,6 +1723,8 @@ class TuyaSelfhostPanel extends HTMLElement {
     }
     const known = {
       connection: "account_fail_connection",
+      not_on_lan: "account_fail_not_on_lan",
+      other_internet: "account_fail_other_internet",
       already_configured: "account_fail_exists",
       already_in_progress: "account_fail_busy",
       not_supported: "account_fail_unsupported",

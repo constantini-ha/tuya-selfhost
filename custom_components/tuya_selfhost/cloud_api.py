@@ -281,6 +281,23 @@ def _flow_defaults(schema) -> dict[str, Any]:
     return answer
 
 
+def where_unreachable(found: dict[str, Any], key: str) -> str:
+    """Why the LAN scan missed an online device: a public IP unlike the house's means another internet."""
+    own = (found.get(key) or {}).get("ip")
+    home = {d.get("ip") for d in found.values() if d.get("exists") and d.get("ip")}
+    if own and home and own not in home:
+        return "other_internet"
+    return "not_on_lan"
+
+
+async def _why_not_found(hass: HomeAssistant, key: str) -> str:
+    try:
+        found = await Cloud(hass).async_get_devices(max_age=600)
+    except Exception:  # noqa: BLE001
+        return "not_on_lan"
+    return where_unreachable(found, key)
+
+
 @websocket_api.require_admin
 @websocket_api.websocket_command(
     {vol.Required("type"): f"{DOMAIN}/cloud/add", vol.Required("key"): str}
@@ -320,7 +337,7 @@ async def websocket_cloud_add(hass, connection, msg) -> None:
                 answer = _flow_defaults(result.get("data_schema"))
             # Without an address the connection test tries every protocol for minutes.
             if step == "local" and not answer.get("host"):
-                reason = "connection"
+                reason = await _why_not_found(hass, msg["key"])
                 break
             result = await flows.async_configure(flow_id, answer)
         else:
