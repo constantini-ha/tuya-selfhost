@@ -537,6 +537,7 @@ class TuyaBLEDevice:
         value: bytes | bool | int | str | None = None,
     ) -> TuyaBLEDataPoint:
         """Get datapoints exposed by device."""
+        return self._datapoints.get_or_create(id, type, value)
 
     def _fire_connected_callbacks(self) -> None:
         """Fire the callbacks."""

@@ -347,6 +347,11 @@ contradicts your instinct, trust the note.
   devices new addresses; with a sweep every 60 s they came back one minute at a
   time, up to 3 min later, and the owner blamed the internet. The sweep now runs
   every 20 s. A fixed address per device in the router's DHCP avoids the wait.
+- The vendored `TuyaBLEDevice.get_or_create_datapoint` was an empty stub that
+  returned None, so a Bluetooth write to a datapoint the device had not reported
+  (the IR blaster's send datapoint, always) died with `'NoneType' object has no
+  attribute 'set_value'`. It now delegates to `datapoints.get_or_create`;
+  `tests/test_ble_datapoints.py` runs without the USB deps `test_ble_reserve.py` needs.
 - Known and unfixed: the sweep once accepted `192.168.0.3` — an address from a
   subnet this network does not use — for a device, and corrected itself two
   minutes later. Nothing validates that a discovered address is on the same
