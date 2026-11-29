@@ -1,4 +1,4 @@
-import { REMOTE_CSS, acOf, acSignature, renderAc } from "./ac.js";
+import { REMOTE_CSS, acIdOf, acSignature, acStateOf, renderAc } from "./ac.js";
 import { t, tn } from "./i18n.js";
 
 const LAYOUT_GET = "tuya_selfhost/layout/get";
@@ -62,10 +62,14 @@ class TuyaSelfhostRemoteCard extends HTMLElement {
       this._load();
       return;
     }
-    if (!first && this._control && this._acShown !== undefined) {
-      if (acSignature(acOf(hass, this._control.id)) !== this._acShown) this._render();
+    if (first || !this._control) return;
+    // Either way round: an air conditioner that comes back must take the card back too.
+    const ac = acStateOf(hass, this._control.id, this._acId);
+    if ((ac ? acSignature(ac) : undefined) !== this._acShown) {
+      this._render();
       return;
     }
+    if (ac) return;
     // The power switch carries a state, so the card has to follow it.
     if (!first && this._powerId) {
       const now = hass.states[this._powerId];
@@ -92,6 +96,10 @@ class TuyaSelfhostRemoteCard extends HTMLElement {
         key: this._config.entity,
       });
       this._entities = (this._control && map[this._control.id]) || {};
+      if (this._control) {
+        const registry = await this._hass.callWS({ type: "config/entity_registry/list" });
+        this._acId = acIdOf(registry, this._control.id);
+      }
     } catch (err) {
       this._error = err.message || String(err);
     }
@@ -121,7 +129,7 @@ class TuyaSelfhostRemoteCard extends HTMLElement {
 
   _render() {
     const control = this._control;
-    const ac = control && !this._error ? acOf(this._hass, control.id) : null;
+    const ac = control && !this._error ? acStateOf(this._hass, control.id, this._acId) : null;
     if (ac) {
       this._renderAc(control, ac);
       return;

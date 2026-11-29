@@ -1,5 +1,5 @@
 import { LANGUAGES, t } from "./i18n.js";
-import { AC_MODES, AC_TEMP_MODES, REMOTE_CSS, acOf, acSignature, renderAc } from "./ac.js";
+import { AC_MODES, AC_TEMP_MODES, REMOTE_CSS, acIdOf, acSignature, acStateOf, renderAc } from "./ac.js";
 import { OUTLET_CSS, OUTLET_KINDS, deviceKind, keyOwnName, kindGlyph, loadOutletKinds, outletGlyph, outletKind,
   outletNames, saveOutletKinds } from "./outlets.js";
 
@@ -290,7 +290,7 @@ class TuyaSelfhostPanel extends HTMLElement {
 
   _acOf(control) {
     if (!control || !this._hass) return null;
-    return acOf(this._hass, control.id);
+    return acStateOf(this._hass, control.id, acIdOf(this._registry, control.id));
   }
 
   _acSignature() {

@@ -64,6 +64,20 @@ export function acOf(hass, controlId) {
   );
 }
 
+// The climate a control became, by its registry id: a restart can leave it unavailable, without attributes.
+export function acIdOf(registry, controlId) {
+  const items = registry instanceof Map ? registry.values() : registry || [];
+  for (const item of items) {
+    if (item.platform === "tuya_selfhost" && String(item.unique_id || "").endsWith(`:${controlId}:climate`))
+      return item.entity_id;
+  }
+  return null;
+}
+
+export function acStateOf(hass, controlId, acId) {
+  return acOf(hass, controlId) || (acId && hass && hass.states[acId]) || null;
+}
+
 export function acSignature(state) {
   return state ? [state.state, state.attributes.temperature, state.attributes.fan_mode].join("|") : "";
 }
@@ -71,7 +85,8 @@ export function acSignature(state) {
 export function renderAc(hass, state) {
   const _t = (key, vars) => t(hass, key, vars);
   const a = state.attributes;
-  const on = state.state !== "off";
+  const gone = state.state === "unavailable" || state.state === "unknown";
+  const on = !gone && state.state !== "off";
   const mode = on ? state.state : a.last_mode || "cool";
   const temp = a.temperature ?? a.min_temp;
   const counts = (a.temp_modes || AC_TEMP_MODES).includes(mode);
@@ -83,11 +98,13 @@ export function renderAc(hass, state) {
     </div>
     <div class="ac-row"></div>
     <div class="ac-row wide"></div>`;
-  box.querySelector(".ac-temp span").textContent = counts ? temp : "--";
-  if (!counts) box.querySelector(".ac-temp small").remove();
-  box.querySelector(".ac-line").textContent = on
-    ? `${_t("ac_mode_" + mode)} · ${_t("ac_fan_" + a.fan_mode)}`
-    : _t("ac_off");
+  box.querySelector(".ac-temp span").textContent = counts && !gone ? temp : "--";
+  if (!counts || gone) box.querySelector(".ac-temp small").remove();
+  box.querySelector(".ac-line").textContent = gone
+    ? _t("ac_unavailable")
+    : on
+      ? `${_t("ac_mode_" + mode)} · ${_t("ac_fan_" + a.fan_mode)}`
+      : _t("ac_off");
 
   const call = (service, data = {}) =>
     hass.callService("climate", service, { entity_id: state.entity_id, ...data });
@@ -118,17 +135,18 @@ export function renderAc(hass, state) {
   const fans = a.fan_modes || [];
   const modeKey = key(
     AC_MODE_ICONS[mode] || "mdi:air-conditioner",
-    _t("ac_mode", { mode: _t("ac_mode_" + mode) }),
+    _t("ac_mode", { mode: gone ? "—" : _t("ac_mode_" + mode) }),
     () => call("set_hvac_mode", { hvac_mode: modes[(modes.indexOf(mode) + 1) % modes.length] }),
     "pillkey"
   );
   modeKey.disabled = !on;
   const fanKey = key(
     "mdi:fan",
-    _t("ac_fan", { fan: _t("ac_fan_" + a.fan_mode) }),
+    _t("ac_fan", { fan: gone || !a.fan_mode ? "—" : _t("ac_fan_" + a.fan_mode) }),
     () => call("set_fan_mode", { fan_mode: fans[(fans.indexOf(a.fan_mode) + 1) % fans.length] }),
     "pillkey"
   );
   wide.append(modeKey, fanKey);
+  if (gone) for (const b of box.querySelectorAll("button")) b.disabled = true;
   return box;
 }

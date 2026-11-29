@@ -358,7 +358,12 @@ contradicts your instinct, trust the note.
   not: after a router or Umbrel restart the IR remote changed address, the sweep
   reloaded it, the platforms failed with "already been setup" and the air
   conditioner stayed unavailable, so the dashboard card fell back to the old key
-  grid until Home Assistant restarted.
+  grid until Home Assistant restarted. The card and the panel also stopped
+  depending on the live climate to pick the layout: `acIdOf` finds the climate by
+  its registry unique id (`<entry>:<control>:climate`), so an unavailable,
+  attribute-less restored state still draws the air conditioner ("Unavailable",
+  keys off), and the card switches layout whenever that answer changes, either
+  way. Test: `~/ha-work/tools/pw-tuya-ac-gone.mjs`.
 - Lights (29/11/2026, owner's reference: the Tuya app's bulb screens) get
   `frontend/light.js`, a `<tuya-selfhost-light>` element used on the device page
   and inside `tuya-selfhost-device-card` (a lamp with no switch keys turns the card
