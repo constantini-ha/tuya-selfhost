@@ -1004,6 +1004,11 @@ async def async_migrate_entry(hass, entry: ConfigEntry):
     return True
 
 
+# An emitter needs these platforms even without Tuya entities of its own:
+# that is where the learned keys, power pairs and air conditioners show up.
+EMITTER_PLATFORMS = ("button", "switch", "climate")
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     device_id = get_device_id(entry.data)
     _LOGGER.debug(
@@ -1050,10 +1055,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     entities = set()
     for e in device_conf.all_entities():
         entities.add(e.entity)
-    # An emitter needs these platforms even without Tuya entities of its own:
-    # that is where the learned keys, power pairs and air conditioners show up.
     if "remote" in entities:
-        entities.update(("button", "switch", "climate"))
+        entities.update(EMITTER_PLATFORMS)
 
     await hass.config_entries.async_forward_entry_setups(entry, entities)
     await async_setup_services(hass, entities)
@@ -1089,6 +1092,10 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
     for e in device_conf.all_entities():
         if e.config_id in data:
             entities[e.entity] = True
+    # Left loaded, a reload (a new address after a router restart) fails with
+    # "already been setup" and the air conditioner stays unavailable.
+    if "remote" in entities:
+        entities.update(dict.fromkeys(EMITTER_PLATFORMS, True))
 
     for e in entities:
         await hass.config_entries.async_forward_entry_unload(entry, e)

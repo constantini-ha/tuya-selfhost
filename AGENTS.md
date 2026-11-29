@@ -353,6 +353,12 @@ contradicts your instinct, trust the note.
   address, so one unlike the configured devices' means another internet. Setup
   scans also ask on port 7000 (`find_device`, `ask=True`) for protocol 3.5
   devices that stay silent; the sweep only listens.
+- An emitter's setup forwards `EMITTER_PLATFORMS` (button, switch, climate) on
+  top of its own entities, and unload must free them too. Until 29/11/2026 it did
+  not: after a router or Umbrel restart the IR remote changed address, the sweep
+  reloaded it, the platforms failed with "already been setup" and the air
+  conditioner stayed unavailable, so the dashboard card fell back to the old key
+  grid until Home Assistant restarted.
 - Lights (29/11/2026, owner's reference: the Tuya app's bulb screens) get
   `frontend/light.js`, a `<tuya-selfhost-light>` element used on the device page
   and inside `tuya-selfhost-device-card` (a lamp with no switch keys turns the card

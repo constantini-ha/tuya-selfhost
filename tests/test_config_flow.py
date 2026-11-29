@@ -167,6 +167,41 @@ async def test_async_unload_entry_ignores_missing_device_data(hass):
 
 
 @pytest.mark.asyncio
+async def test_async_unload_entry_unloads_the_emitter_platforms(hass, mocker):
+    """A reload must free the platforms setup adds for an emitter, or setting up again fails."""
+    from custom_components.tuya_selfhost.helpers.device_config import get_config
+
+    conf = get_config("s11_rfir_remote")
+    hass.data[DOMAIN] = {
+        "deviceid": {e.config_id: object() for e in conf.all_entities()} | {"device": object()}
+    }
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=13,
+        minor_version=21,
+        title="emitter",
+        data={
+            CONF_DEVICE_ID: "deviceid",
+            CONF_HOST: "hostname",
+            CONF_LOCAL_KEY: TESTKEY,
+            CONF_POLL_ONLY: False,
+            CONF_PROTOCOL_VERSION: 3.3,
+            CONF_TYPE: "s11_rfir_remote",
+        },
+        options={},
+    )
+    unload = mocker.patch.object(
+        hass.config_entries, "async_forward_entry_unload", new=AsyncMock(return_value=True)
+    )
+    mocker.patch("custom_components.tuya_selfhost.async_delete_device", new=AsyncMock())
+
+    assert await async_unload_entry(hass, entry)
+
+    unloaded = {call.args[1] for call in unload.call_args_list}
+    assert {"remote", "button", "switch", "climate"} <= unloaded
+
+
+@pytest.mark.asyncio
 async def test_async_update_entry_reloads_config_entry(hass, mocker):
     """Entry updates should delegate lifecycle management to Home Assistant."""
     entry = MockConfigEntry(
