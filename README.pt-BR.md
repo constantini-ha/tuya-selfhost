@@ -148,6 +148,11 @@ usar (um toque, dois toques ou segurando), escolha as teclas que ele aciona e se
 alterna, liga ou desliga. Fica salvo como uma automação comum do Home Assistant, e
 **Editar** reabre no mesmo formulário curto.
 
+## Lâmpadas
+
+A página de uma lâmpada, e o card dela no painel, funcionam como no app da Tuya: ligar, cor,
+branco com a temperatura, brilho, as cenas da própria lâmpada, não perturbe e desligar em.
+
 ## Painel
 
 **Ao painel**, na página do aparelho, ou **Adicionar ao painel**, num controle

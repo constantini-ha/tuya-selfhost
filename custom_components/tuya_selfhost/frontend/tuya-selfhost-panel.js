@@ -6,6 +6,7 @@ import { OUTLET_CSS, OUTLET_KINDS, deviceKind, keyOwnName, kindGlyph, loadOutlet
 import { SCENE_CSS, SceneMethods } from "./scenes.js";
 import { AUTO_CSS, AutomationMethods } from "./automations.js";
 import { readActions, sameKeys, within, writeActions } from "./shortcuts.js";
+import "./light.js";
 
 const LAYOUT_GET = "tuya_selfhost/layout/get";
 const LAYOUT_SET = "tuya_selfhost/layout/set";
@@ -259,6 +260,7 @@ class TuyaSelfhostPanel extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    if (this._lightEl) this._lightEl.hass = hass;
     if (!this._ready) {
       this._ready = true;
       this._boot();
@@ -2937,6 +2939,20 @@ class TuyaSelfhostPanel extends HTMLElement {
       return card;
     }
 
+    const light = entities.find(
+      (e) => e.entity_id.startsWith("light.") && !e.entity_category && !e.disabled_by && !e.hidden_by
+    );
+    if (light) {
+      // Kept across redraws so a tab or a finger mid-drag survives a state change.
+      if (!this._lightEl) this._lightEl = document.createElement("tuya-selfhost-light");
+      this._lightEl.hass = this._hass;
+      this._lightEl.entity = light.entity_id;
+      const wrap = document.createElement("div");
+      wrap.className = "pad";
+      wrap.appendChild(this._lightEl);
+      card.appendChild(wrap);
+    }
+
     // An emitter's page is a list of its remotes: everything you do to one of
     // them lives inside it, so nothing else belongs out here.
     if (gangs.length && !remote) {
@@ -3003,7 +3019,7 @@ class TuyaSelfhostPanel extends HTMLElement {
         )
       );
     }
-    if (gangs.length && !remote) {
+    if ((gangs.length || light) && !remote) {
       actions.append(
         action("mdi:view-dashboard-outline", this._t("to_dashboard"), () => this._deviceToDashboard())
       );

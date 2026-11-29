@@ -144,6 +144,11 @@ to use it (one tap, two taps or hold), pick the keys it should switch and
 whether it toggles, turns on or turns off. It is saved as an ordinary Home
 Assistant automation, and **Edit** reopens it in the same short form.
 
+## Lights
+
+A bulb's page, and its card on the dashboard, work like the Tuya app: power, colour, white
+with its warmth, brightness, the bulb's own scenes, do not disturb and a turn-off timer.
+
 ## Dashboard
 
 **To dashboard** on a device's page, or **Add to dashboard** on a remote built in the panel, puts

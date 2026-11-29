@@ -353,6 +353,17 @@ contradicts your instinct, trust the note.
   address, so one unlike the configured devices' means another internet. Setup
   scans also ask on port 7000 (`find_device`, `ask=True`) for protocol 3.5
   devices that stay silent; the sweep only listens.
+- Lights (29/11/2026, owner's reference: the Tuya app's bulb screens) get
+  `frontend/light.js`, a `<tuya-selfhost-light>` element used on the device page
+  and inside `tuya-selfhost-device-card` (a lamp with no switch keys turns the card
+  into its controls). It finds the scene select, the do-not-disturb switch and
+  the timer by `translation_key` among `hass.entities` of the same device. Picking
+  a scene writes the select and then `effect: Scene`, since DP 25 alone does not
+  switch the work mode. Both hosts keep one element across redraws and forward
+  `hass`, so a tab or a finger mid-drag survives a state change. Test without
+  touching the bulb: `~/ha-work/tools/pw-tuya-light.mjs` and
+  `pw-tuya-light-card.mjs` record service calls instead of sending them. The
+  app's Music tab needs the phone's microphone streaming DP 28; not built.
 - The vendored `TuyaBLEDevice.get_or_create_datapoint` was an empty stub that
   returned None, so a Bluetooth write to a datapoint the device had not reported
   (the IR blaster's send datapoint, always) died with `'NoneType' object has no

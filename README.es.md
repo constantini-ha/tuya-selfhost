@@ -150,6 +150,11 @@ Abre un botón Zigbee y toca **Nuevo atajo**: pulsa el botón como lo vas a usar
 enciende o apaga. Se guarda como una automatización normal de Home Assistant, y
 **Editar** la reabre en el mismo formulario corto.
 
+## Lámparas
+
+La página de una lámpara, y su tarjeta en el panel, funcionan como la app de Tuya: encender, color,
+blanco con su temperatura, brillo, las escenas de la propia lámpara, no molestar y apagar en.
+
 ## Panel
 
 **Al panel**, en la página del dispositivo, o **Añadir al panel**, en un mando

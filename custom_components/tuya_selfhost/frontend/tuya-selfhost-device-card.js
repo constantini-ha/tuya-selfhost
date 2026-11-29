@@ -1,5 +1,6 @@
 import { t, tn } from "./i18n.js";
 import { OUTLET_CSS, deviceKind, loadOutletKinds, outletGlyph, outletNames } from "./outlets.js";
+import { lightColor, lightSummary } from "./light.js";
 
 const STYLE = `
   .pad { padding:16px }
@@ -44,6 +45,7 @@ const STYLE = `
   .power.small ha-icon { --mdc-icon-size:16px }
   .power ha-icon { --mdc-icon-size:19px }
   .body { border-top:1px solid var(--divider-color) }
+  .lampbody { padding:16px }
   .gangs { display:flex; gap:2px; padding:0 10px 14px }
   .gang { flex:1; min-width:0; display:flex; flex-direction:column; align-items:center; gap:5px;
     border:none; background:transparent; cursor:pointer; font:inherit; padding:2px }
@@ -97,6 +99,7 @@ class TuyaSelfhostDeviceCard extends HTMLElement {
 
   set hass(hass) {
     this._hass = hass;
+    if (this._lightEl) this._lightEl.hass = hass;
     if (!this._loaded) {
       this._loaded = true;
       this._load();
@@ -107,6 +110,10 @@ class TuyaSelfhostDeviceCard extends HTMLElement {
   }
 
   _signature() {
+    if (this._light) {
+      const st = this._hass.states[this._light];
+      return JSON.stringify(st ? [st.state, st.attributes] : null);
+    }
     return (this._gangs || [])
       .map((id) => (this._hass.states[id] || {}).state)
       .join("|");
@@ -131,6 +138,16 @@ class TuyaSelfhostDeviceCard extends HTMLElement {
               !e.entity_category
           )
           .map((e) => e.entity_id);
+        // A lamp has no keys: the card becomes its controls.
+        const lamp = registry.find(
+          (e) =>
+            e.config_entry_id === this._config.entry_id &&
+            e.entity_id.startsWith("light.") &&
+            !e.disabled_by &&
+            !e.hidden_by &&
+            !e.entity_category
+        );
+        if (lamp && !this._gangs.length) this._light = lamp.entity_id;
         this._named = Object.fromEntries(
           registry
             .filter((e) => e.config_entry_id === this._config.entry_id)
@@ -192,7 +209,7 @@ class TuyaSelfhostDeviceCard extends HTMLElement {
   }
 
   _area() {
-    const first = (this._gangs || [])[0];
+    const first = (this._gangs || [])[0] || this._light;
     const entities = this._hass.entities || {};
     const areas = this._hass.areas || {};
     const devices = this._hass.devices || {};
@@ -279,7 +296,9 @@ class TuyaSelfhostDeviceCard extends HTMLElement {
     const elapsed = `${-Math.round(sinceOpen)}ms`;
     const card = document.createElement("ha-card");
 
-    if (this._error) {
+    if (this._light && !this._error) {
+      this._renderLight(card, opening, elapsed);
+    } else if (this._error) {
       card.innerHTML = `<div class="empty">${t(this._hass, "read_failed", { err: this._error })}</div>`;
     } else if (!this._gangs || !this._gangs.length) {
       card.innerHTML = `<div class="empty">${t(this._hass, "no_keys")}</div>`;
@@ -444,7 +463,62 @@ class TuyaSelfhostDeviceCard extends HTMLElement {
     this.append(style, card);
   }
 
+  _renderLight(card, opening, elapsed) {
+    const st = this._hass.states[this._light];
+    const on = !!st && st.state === "on";
+    const head = document.createElement("div");
+    head.className = "head";
+    head.innerHTML = `
+      <span class="glyph"><ha-icon icon="${this._config.icon ||
+        (on ? "mdi:lightbulb-on" : "mdi:lightbulb-outline")}"></ha-icon></span>
+      <span class="grow"><div class="name"></div><div class="sub"></div></span>`;
+    head.querySelector(".name").textContent =
+      this._config.title || (st && st.attributes.friendly_name) || t(this._hass, "col_device");
+    head.querySelector(".sub").textContent = [this._area(), lightSummary(this._hass, st)]
+      .filter(Boolean)
+      .join(" · ");
+    if (on) {
+      const glyph = head.querySelector(".glyph");
+      glyph.querySelector("ha-icon").style.color = lightColor(st);
+      glyph.style.background = `color-mix(in srgb, ${lightColor(st)} 22%, transparent)`;
+    }
+    const quick = document.createElement("div");
+    quick.className = "quick";
+    const power = document.createElement("button");
+    power.className = on ? "power on" : "power";
+    power.title = t(this._hass, on ? "light_turn_off" : "light_turn_on");
+    power.disabled = !st || st.state === "unavailable";
+    power.innerHTML = `<ha-icon icon="mdi:power"></ha-icon>`;
+    power.addEventListener("click", (ev) => {
+      ev.stopPropagation();
+      this._hass.callService("light", on ? "turn_off" : "turn_on", { entity_id: this._light });
+    });
+    quick.append(power);
+    const chev = document.createElement("ha-icon");
+    chev.setAttribute("icon", "mdi:chevron-down");
+    chev.className = this._expanded && !this._closing ? "chev open" : "chev";
+    if (this._expanded && opening) {
+      chev.classList.add("turn");
+      chev.style.setProperty("--e", elapsed);
+    }
+    head.append(quick, chev);
+    head.addEventListener("click", () => this._toggle());
+    card.appendChild(head);
+    if (!this._expanded) return;
+    const body = document.createElement("div");
+    body.className = "body lampbody";
+    if (!this._lightEl) {
+      this._lightEl = document.createElement("tuya-selfhost-light");
+      this._lightEl.hero = false;
+    }
+    this._lightEl.hass = this._hass;
+    this._lightEl.entity = this._light;
+    body.appendChild(this._lightEl);
+    card.appendChild(body);
+  }
+
   getCardSize() {
+    if (this._light) return this._expanded ? 9 : 2;
     if (!this._expanded) return 2;
     return 2 + Math.ceil(((this._gangs || []).length || 1) / 3) * 2;
   }
