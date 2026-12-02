@@ -32,6 +32,16 @@ def auto_enable_custom_integrations(enable_custom_integrations):
     yield
 
 
+@pytest.fixture(autouse=True)
+def no_port_probe(mocker):
+    """Keep the sweep's port probe off the real network; tests that need it patch it again."""
+    return mocker.patch(
+        "custom_components.tuya_selfhost.helpers.discovery._open_port",
+        new_callable=AsyncMock,
+        return_value=False,
+    )
+
+
 def _make_entry(hass, host="192.168.1.10", options=None):
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -54,7 +64,7 @@ def _make_entry(hass, host="192.168.1.10", options=None):
 
 def _set_device(hass, returned_state, device_id=DEVID):
     """Register a fake device object in hass.data under the device id."""
-    device = type("Dev", (), {"has_returned_state": returned_state})()
+    device = type("Dev", (), {"is_responding": returned_state})()
     hass.data.setdefault(DOMAIN, {})[device_id] = {"device": device}
     return device
 
@@ -65,8 +75,8 @@ async def test_sweep_updates_unreachable_changed_host(hass, caplog, mocker):
     entry = _make_entry(hass, host="192.168.1.10")
     _set_device(hass, returned_state=False)
     mocker.patch(
-        "custom_components.tuya_selfhost.helpers.discovery._find_device",
-        return_value={"ip": "192.168.1.55", "id": DEVID},
+        "custom_components.tuya_selfhost.helpers.discovery._find_devices",
+        return_value={DEVID: {"ip": "192.168.1.55"}},
     )
 
     with caplog.at_level(
@@ -87,8 +97,8 @@ async def test_sweep_skips_reachable_device(hass, mocker):
     entry = _make_entry(hass, host="192.168.1.10")
     _set_device(hass, returned_state=True)
     find = mocker.patch(
-        "custom_components.tuya_selfhost.helpers.discovery._find_device",
-        return_value={"ip": "192.168.1.55"},
+        "custom_components.tuya_selfhost.helpers.discovery._find_devices",
+        return_value={DEVID: {"ip": "192.168.1.55"}},
     )
 
     await TuyaLANRediscovery(hass)._async_sweep()
@@ -104,8 +114,8 @@ async def test_sweep_no_change_when_ip_same(hass, mocker):
     entry = _make_entry(hass, host="192.168.1.10")
     _set_device(hass, returned_state=False)
     mocker.patch(
-        "custom_components.tuya_selfhost.helpers.discovery._find_device",
-        return_value={"ip": "192.168.1.10"},
+        "custom_components.tuya_selfhost.helpers.discovery._find_devices",
+        return_value={DEVID: {"ip": "192.168.1.10"}},
     )
     update = mocker.spy(hass.config_entries, "async_update_entry")
 
@@ -122,8 +132,8 @@ async def test_sweep_handles_not_found(hass, mocker):
     entry = _make_entry(hass, host="192.168.1.10")
     _set_device(hass, returned_state=False)
     mocker.patch(
-        "custom_components.tuya_selfhost.helpers.discovery._find_device",
-        return_value={"ip": None},
+        "custom_components.tuya_selfhost.helpers.discovery._find_devices",
+        return_value={DEVID: {"ip": None}},
     )
     update = mocker.spy(hass.config_entries, "async_update_entry")
 
@@ -140,8 +150,8 @@ async def test_sweep_updates_host_stored_in_options(hass, mocker):
     entry = _make_entry(hass, host="10.0.0.1", options={CONF_HOST: "192.168.1.103"})
     _set_device(hass, returned_state=False)
     mocker.patch(
-        "custom_components.tuya_selfhost.helpers.discovery._find_device",
-        return_value={"ip": "192.168.1.55"},
+        "custom_components.tuya_selfhost.helpers.discovery._find_devices",
+        return_value={DEVID: {"ip": "192.168.1.55"}},
     )
 
     await TuyaLANRediscovery(hass)._async_sweep()
@@ -157,8 +167,8 @@ async def test_sweep_scans_when_no_device_object(hass, mocker):
     entry = _make_entry(hass, host="192.168.1.10")
     hass.data.setdefault(DOMAIN, {})  # no device bucket registered
     mocker.patch(
-        "custom_components.tuya_selfhost.helpers.discovery._find_device",
-        return_value={"ip": "192.168.1.77"},
+        "custom_components.tuya_selfhost.helpers.discovery._find_devices",
+        return_value={DEVID: {"ip": "192.168.1.77"}},
     )
 
     await TuyaLANRediscovery(hass)._async_sweep()
@@ -375,3 +385,84 @@ def test_module_exposes_expected_intervals():
     """Guard the cadences against accidental change."""
     assert discovery.SWEEP_INTERVAL.total_seconds() == 20
     assert discovery.SCAN_INTERVAL.total_seconds() == 600
+    assert discovery.PROBE_INTERVAL.total_seconds() == 300
+
+
+def _other_entry(hass, host):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="switch",
+        data={
+            CONF_DEVICE_ID: "bfother0000000000000",
+            CONF_HOST: host,
+            CONF_LOCAL_KEY: TESTKEY,
+            CONF_PROTOCOL_VERSION: "3.4",
+            CONF_TYPE: "simple_switch",
+        },
+    )
+    entry.add_to_hass(hass)
+    _set_device(hass, returned_state=True, device_id="bfother0000000000000")
+    return entry
+
+
+@pytest.mark.asyncio
+async def test_probe_finds_device_silent_to_broadcast(hass, no_port_probe, mocker):
+    """A device the broadcast never hears is found on port 6668, skipping hosts of working devices."""
+    entry = _make_entry(hass, host="192.168.1.30")
+    _set_device(hass, returned_state=False)
+    _other_entry(hass, host="192.168.1.20")
+    mocker.patch(
+        "custom_components.tuya_selfhost.helpers.discovery._find_devices",
+        return_value={},
+    )
+    no_port_probe.side_effect = lambda ip: ip in {"192.168.1.13", "192.168.1.20", "192.168.1.40"}
+    asked = mocker.patch.object(
+        discovery.scanner, "answers_as", side_effect=lambda ip, *_: ip == "192.168.1.13"
+    )
+
+    await TuyaLANRediscovery(hass)._async_sweep()
+    await hass.async_block_till_done()
+
+    assert entry.data[CONF_HOST] == "192.168.1.13"
+    probed = {call.args[0] for call in no_port_probe.call_args_list}
+    assert "192.168.1.20" not in probed
+    assert len(probed) == 253
+    assert [call.args[:3] for call in asked.call_args_list] == [
+        ("192.168.1.13", DEVID, TESTKEY)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_probe_waits_between_rounds(hass, no_port_probe, mocker):
+    """The port probe runs at most once per PROBE_INTERVAL while a device stays missing."""
+    _make_entry(hass, host="192.168.1.30")
+    _set_device(hass, returned_state=False)
+    mocker.patch(
+        "custom_components.tuya_selfhost.helpers.discovery._find_devices",
+        return_value={},
+    )
+    rediscovery = TuyaLANRediscovery(hass)
+
+    await rediscovery._async_sweep()
+    first = no_port_probe.call_count
+    await rediscovery._async_sweep()
+
+    assert first == 254
+    assert no_port_probe.call_count == first
+
+
+@pytest.mark.asyncio
+async def test_probe_skips_device_found_by_broadcast(hass, no_port_probe, mocker):
+    """No port probe when the broadcast already located every missing device."""
+    entry = _make_entry(hass, host="192.168.1.30")
+    _set_device(hass, returned_state=False)
+    mocker.patch(
+        "custom_components.tuya_selfhost.helpers.discovery._find_devices",
+        return_value={DEVID: {"ip": "192.168.1.31"}},
+    )
+
+    await TuyaLANRediscovery(hass)._async_sweep()
+    await hass.async_block_till_done()
+
+    assert entry.data[CONF_HOST] == "192.168.1.31"
+    no_port_probe.assert_not_called()

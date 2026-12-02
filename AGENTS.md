@@ -353,6 +353,16 @@ contradicts your instinct, trust the note.
   address, so one unlike the configured devices' means another internet. Setup
   scans also ask on port 7000 (`find_device`, `ask=True`) for protocol 3.5
   devices that stay silent; the sweep only listens.
+- Some devices never answer the broadcast at all, not even the port 7000 ask.
+  "Luz guarita" (3.5 bulb) moved .30 → .13 and sat "unknown" for two days on
+  01/12/2026 while it answered the app through the cloud and answered us on
+  6668 with the stored key. So when the broadcast misses a missing device, the
+  sweep (at most every `PROBE_INTERVAL`, 5 min) connects to 6668 across the
+  device's old /24, skips hosts held by working devices, and asks each new
+  answer for a read-only status with the missing device's id and key
+  (`scanner.answers_as`). The test suite patches `_open_port` so it never
+  touches the real network. Diagnose by hand with the integration's own
+  `helpers/scanner.py` from `.venv` (scan + `answers_as`), never printing keys.
 - An emitter's setup forwards `EMITTER_PLATFORMS` (button, switch, climate) on
   top of its own entities, and unload must free them too. Until 29/11/2026 it did
   not: after a router or Umbrel restart the IR remote changed address, the sweep

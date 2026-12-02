@@ -134,3 +134,34 @@ def scan_all(timeout: float = DEFAULT_TIMEOUT) -> dict:
         for info in scan_devices(None, timeout).values()
         if info.get("ip")
     }
+
+
+TUYA_PORT = 6668
+# 3.22, 3.42 and 3.52 are this integration's names for 3.3/3.4/3.5 with tinytuya's auto-detect.
+_PLAIN = {3.22: 3.3, 3.42: 3.4, 3.52: 3.5}
+
+
+def answers_as(ip: str, device_id: str, local_key: str, version) -> bool:
+    """Whether the device at ``ip`` opens a session with this id and key (read only)."""
+    try:
+        protocols = (_PLAIN.get(float(version), float(version)),)
+    except (TypeError, ValueError):
+        protocols = (3.5, 3.4, 3.3)
+    for protocol in protocols:
+        device = tinytuya.Device(
+            device_id,
+            ip,
+            local_key,
+            version=protocol,
+            connection_timeout=3,
+            connection_retry_limit=1,
+            connection_retry_delay=0,
+        )
+        try:
+            if "dps" in (device.status() or {}):
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            device.close()
+    return False
