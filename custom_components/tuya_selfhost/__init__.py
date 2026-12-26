@@ -1065,7 +1065,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
         **entry.data,
         **entry.options,
     }
-    entry.add_update_listener(async_update_entry)
+    entry.async_on_unload(entry.add_update_listener(async_update_entry))
 
     return True
 

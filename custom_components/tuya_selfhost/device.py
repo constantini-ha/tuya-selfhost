@@ -820,10 +820,7 @@ class TuyaLocalDevice(object):
                     i,
                     connections,
                 )
-                # Ensure we have a fresh connection for the next attempt
-                self._api.set_socketPersistent(False)
-                if self._api.parent:
-                    self._api.parent.set_socketPersistent(False)
+                self._drop_connection()
 
                 if i + 1 < connections and not auto:
                     # The Tuya app on the LAN can hold the device for a second; spaced tries outlast it.
@@ -861,6 +858,13 @@ class TuyaLocalDevice(object):
                     await self._rotate_api_protocol_version()
 
         return _UNREACHABLE
+
+    def _drop_connection(self):
+        """Force a fresh connection, keeping the mode: the receive loop does not restore a lost persistence."""
+        for api in filter(None, (self._api, self._api.parent)):
+            persist = getattr(api, "socketPersistent", False)
+            api.set_socketPersistent(False)
+            api.set_socketPersistent(persist)
 
     def _get_cached_state(self):
         cached_state = self._cached_state.copy()

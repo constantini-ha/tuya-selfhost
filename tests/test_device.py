@@ -805,3 +805,21 @@ async def test_a_radio_heard_later_carries_the_command_wifi_lost(
     reserve.set_multiple_values.assert_called_once_with({"1": True}, nowait=True)
     reserve.close.assert_called_once()
     assert subject.get_property("1") is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persist", [True, False])
+async def test_retry_keeps_connection_mode(subject, mock_api, mocker, persist):
+    """A read that fails once and then works must not leave the device without its open connection."""
+    api = mock_api()
+    api.parent = None
+    api.socketPersistent = persist
+    api.set_socketPersistent.side_effect = lambda value: setattr(api, "socketPersistent", value)
+    api.status.side_effect = [{"Err": "905", "Error": "unreachable"}, {"dps": {"1": True}}]
+    mocker.patch("custom_components.tuya_selfhost.device.asyncio.sleep")
+
+    result = await subject._retry_on_failed_connection(lambda: api.status(), "failed")
+
+    assert result == {"dps": {"1": True}}
+    assert mocker.call(False) in api.set_socketPersistent.call_args_list
+    assert api.socketPersistent is persist

@@ -95,6 +95,35 @@ async def test_init_entry(hass, bypass_data_fetch):
 
 
 @pytest.mark.asyncio
+async def test_reload_does_not_pile_up_update_listeners(hass, bypass_data_fetch):
+    """Each reload used to add a listener, so every address change doubled the reloads."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=13,
+        minor_version=21,
+        title="test",
+        data={
+            CONF_DEVICE_ID: "deviceid",
+            CONF_HOST: "hostname",
+            CONF_LOCAL_KEY: TESTKEY,
+            CONF_POLL_ONLY: False,
+            CONF_PROTOCOL_VERSION: "auto",
+            CONF_TYPE: "kogan_kahtp_heater",
+        },
+        options={},
+    )
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    for host in ("host2", "host3", "host4"):
+        hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_HOST: host})
+        await hass.async_block_till_done()
+
+    assert len(entry.update_listeners) == 1
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("refresh_error", [RuntimeError("boom"), None])
 async def test_async_setup_entry_cleans_up_failed_device(hass, mocker, refresh_error):
     """Failed runtime setup should not leave stale device state cached."""

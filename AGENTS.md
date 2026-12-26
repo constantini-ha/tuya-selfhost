@@ -353,6 +353,23 @@ contradicts your instinct, trust the note.
   address, so one unlike the configured devices' means another internet. Setup
   scans also ask on port 7000 (`find_device`, `ask=True`) for protocol 3.5
   devices that stay silent; the sweep only listens.
+- **A retry must not lose the open connection.** `_attempt_over_transport` used to
+  call `set_socketPersistent(False)` before the next try and nobody turned it back
+  on: `async_receive` keeps its own `persist` and only touches the socket when that
+  changes. After one failed read followed by a good one, a 3.4/3.5 switch ran
+  without its open connection for days, reopening it every 2 s, missing the
+  device's own reports, and the key only moved at the next full poll (up to 57 s;
+  0.2 s when healthy). Fixed 26/12/2026 with `_drop_connection`, which keeps the
+  mode. To see it live, count distinct local ports to `<ip>:6668` in
+  `/proc/net/tcp` for a minute: one is healthy, about 40 is this bug.
+- **Update listeners belong in `entry.async_on_unload`.** They were registered on
+  every setup and never removed, so each address change doubled the reloads:
+  "Luz guarita" changes address daily and reached 24,000 reloads a day and 3.6 GB
+  of Home Assistant memory by 26/12/2026.
+- The dev `.venv` runs the config-flow tests since 26/12/2026 (Bluetooth, USB and
+  `aioesphomeapi` packages installed by hand). Six failures remain, none in the
+  product: the venv's Home Assistant is older than the one at home. "Lingering
+  timer" teardown errors come and go on their own.
 - Some devices never answer the broadcast at all, not even the port 7000 ask.
   "Luz guarita" (3.5 bulb) moved .30 → .13 and sat "unknown" for two days on
   01/12/2026 while it answered the app through the cloud and answered us on
