@@ -235,6 +235,20 @@ class TuyaLocalDevice(object):
         updated = self._get_cached_state().get("updated_at", 0)
         return bool(updated) and time() - updated < self._CACHE_TIMEOUT * 4
 
+    @property
+    def _address_taken(self):
+        """Whether another device now answers at the address saved for this one."""
+        address = getattr(self._api, "address", None)
+        if not address or self._api.parent or self.is_responding:
+            return False
+        for bucket in self._hass.data.get(DOMAIN, {}).values():
+            other = bucket.get("device") if isinstance(bucket, dict) else None
+            if other is None or other is self or other._api.parent:
+                continue
+            if getattr(other._api, "address", None) == address and other.is_responding:
+                return True
+        return False
+
     @callback
     def actually_start(self, event=None):
         _LOGGER.debug("Starting monitor loop for %s", self.name)
@@ -376,10 +390,15 @@ class TuyaLocalDevice(object):
 
         last_heartbeat = self._cached_state.get("updated_at", 0)
         while self._running:
+            if self._address_taken:
+                # Polling here only takes connection slots from the device that moved in.
+                await asyncio.sleep(5)
+                continue
             error_count = self._api_working_protocol_failures
             force_backoff = False
+            locked = False
             try:
-                await self._api_lock.acquire()
+                locked = await self._api_lock.acquire()
                 last_cache = self._cached_state.get("updated_at", 0)
                 now = time()
                 full_poll = False
@@ -486,7 +505,7 @@ class TuyaLocalDevice(object):
                     self._api.parent.set_socketPersistent(False)
                 force_backoff = True
             finally:
-                if self._api_lock.locked():
+                if locked:
                     self._api_lock.release()
             if not self.has_returned_state:
                 force_backoff = True
@@ -679,10 +698,26 @@ class TuyaLocalDevice(object):
             log_json(pending_properties),
         )
 
-        result = await self._attempt_over_transport(
-            lambda: self._set_values(pending_properties),
-            "Failed to update device state.",
-        )
+        error_message = "Failed to update device state."
+        if self._address_taken:
+            result = _UNREACHABLE
+            # Left pending, the command would go out later, along with the next one.
+            self._reset_cached_state()
+        elif (
+            self.is_responding
+            or self._api.parent
+            or not getattr(self._api, "address", None)
+        ):
+            result = await self._attempt_over_transport(
+                lambda: self._set_values(pending_properties), error_message
+            )
+        else:
+            # The receive loop may be halfway through opening this same socket.
+            async with self._api_lock:
+                result = await self._attempt_over_transport(
+                    lambda: self._set_values_if_answering(pending_properties),
+                    error_message,
+                )
         if result is not _UNREACHABLE:
             return
         if self._api_standby is not None and await self._send_over_reserve(
@@ -705,6 +740,13 @@ class TuyaLocalDevice(object):
             self._mark_sent(properties)
         finally:
             self._lock.release()
+
+    def _set_values_if_answering(self, properties):
+        """A send does not wait for an answer, so a silent device has to answer a read first."""
+        state = self._api.status()
+        if isinstance(state, dict) and "Error" in state and state.get("Err") != "900":
+            return state
+        return self._set_values(properties)
 
     def _mark_sent(self, properties):
         now = time()

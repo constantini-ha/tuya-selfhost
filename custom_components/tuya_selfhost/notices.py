@@ -17,6 +17,7 @@ from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util, slugify
 
 from .const import DOMAIN
@@ -148,6 +149,23 @@ class Notices:
                 return trace.get("script_execution"), trace.get("error")
         return None, None
 
+    async def _translated(self, error: str) -> str:
+        """Home Assistant records errors in English only; say ours in the house's language."""
+        key = f"component.{DOMAIN}.exceptions.not_answering.message"
+        english, local = [
+            (
+                await async_get_translations(
+                    self.hass, language, "exceptions", {DOMAIN}
+                )
+            ).get(key, "")
+            for language in ("en", self.hass.config.language)
+        ]
+        # Home Assistant drops the final period of a recorded error.
+        before, found, after = english.rstrip(".").partition("{name}")
+        if not found or not local or after not in error or not error.startswith(before):
+            return error
+        return local.replace("{name}", error[len(before) : error.index(after)])
+
     async def _notify(
         self, automation_id: str, name: str, context_id: str, chosen: list[str] | None
     ) -> None:
@@ -155,6 +173,8 @@ class Notices:
         # In restart mode a newer run took over; that one gives the notice.
         if execution == "cancelled":
             return
+        if error:
+            error = await self._translated(error)
         message = notice_text(self.hass.config.language, execution, error)
         tag = f"{DOMAIN}_{automation_id}"
         url = f"{PANEL_PATH}?notifications"

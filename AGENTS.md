@@ -366,6 +366,17 @@ contradicts your instinct, trust the note.
   every setup and never removed, so each address change doubled the reloads:
   "Luz guarita" changes address daily and reached 24,000 reloads a day and 3.6 GB
   of Home Assistant memory by 26/12/2026.
+- **A sent command is not a delivered one.** `set_multiple_values(nowait=True)`
+  returns nothing even when nobody listens. The fence kept the address of a switch
+  that had moved in (both on .2) and, when a command went out while the receive loop
+  was halfway through the 3.4 handshake on the shared socket, it was written there
+  and the automation said "Done": 7 false notices between 16 and 23/12/2026, with
+  the fence unreachable since at least 02/12. Since 2026.12.2 a device that has gone
+  quiet must answer a read first, under `_api_lock`; and while another working
+  device holds its address (`_address_taken`) it is neither polled nor commanded
+  there, the command goes straight to Bluetooth.
+- **Home Assistant records errors in English only** and drops the final period, so
+  `notices.py` translates `not_answering` before it goes to the phones.
 - The dev `.venv` runs the config-flow tests since 26/12/2026 (Bluetooth, USB and
   `aioesphomeapi` packages installed by hand). Six failures remain, none in the
   product: the venv's Home Assistant is older than the one at home. "Lingering

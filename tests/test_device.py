@@ -823,3 +823,135 @@ async def test_retry_keeps_connection_mode(subject, mock_api, mocker, persist):
     assert result == {"dps": {"1": True}}
     assert mocker.call(False) in api.set_socketPersistent.call_args_list
     assert api.socketPersistent is persist
+
+
+def _fence_at(hass, mocker, address):
+    """A fence whose saved address may belong to somebody else by now."""
+    api = mocker.MagicMock(address=address, socketPersistent=False)
+    api.parent = None
+    mocker.patch("tinytuya.Device", return_value=api)
+    device = TuyaLocalDevice(
+        "Fence", "fence_id", address, "some_local_key", 3.4, None, hass
+    )
+    return device, api
+
+
+def _neighbour(mocker, address, answering=True):
+    other = mocker.MagicMock(is_responding=answering)
+    other._api.parent = None
+    other._api.address = address
+    return {"device": other}
+
+
+async def test_a_refused_device_is_not_reported_as_done(patched_hass, mocker):
+    """The send itself reports nothing, so the read before it has to."""
+    from homeassistant.exceptions import HomeAssistantError
+
+    mocker.patch(
+        "custom_components.tuya_selfhost.device.asyncio.sleep", new=mocker.AsyncMock()
+    )
+    device, api = _fence_at(patched_hass, mocker, "10.0.0.2")
+    api.status.return_value = {"Err": "914", "Error": "Check device key or version"}
+    api.set_multiple_values.return_value = None
+
+    with pytest.raises(HomeAssistantError) as err:
+        await device.async_set_property("3", True)
+
+    assert err.value.translation_key == "not_answering"
+    api.set_multiple_values.assert_not_called()
+    assert device.get_property("3") is None
+
+
+@pytest.mark.parametrize(
+    "answer", [{"dps": {"3": False}}, None, {"Err": "900", "Error": "no data"}]
+)
+async def test_a_device_that_is_back_gets_the_command(patched_hass, mocker, answer):
+    device, api = _fence_at(patched_hass, mocker, "10.0.0.2")
+    api.status.return_value = answer
+    api.set_multiple_values.return_value = None
+
+    await device.async_set_property("3", True)
+
+    api.set_multiple_values.assert_called_once_with({"3": True}, nowait=True)
+
+
+async def test_a_device_that_answers_is_not_read_before_each_command(
+    patched_hass, mocker
+):
+    device, api = _fence_at(patched_hass, mocker, "10.0.0.2")
+    device._cached_state["updated_at"] = time()
+    api.set_multiple_values.return_value = None
+
+    await device.async_set_property("3", True)
+
+    api.status.assert_not_called()
+    api.set_multiple_values.assert_called_once()
+
+
+async def test_the_check_waits_for_the_receive_loop(patched_hass, mocker):
+    device, api = _fence_at(patched_hass, mocker, "10.0.0.2")
+    api.status.return_value = {"dps": {}}
+    api.set_multiple_values.return_value = None
+    await device._api_lock.acquire()
+    command = asyncio.ensure_future(device.async_set_property("3", True))
+    await asyncio.sleep(0.05)
+    api.status.assert_not_called()
+    api.set_multiple_values.assert_not_called()
+
+    device._api_lock.release()
+    await command
+    api.set_multiple_values.assert_called_once()
+
+
+async def test_a_command_never_goes_to_the_device_that_took_the_address(
+    patched_hass, mocker
+):
+    from homeassistant.exceptions import HomeAssistantError
+
+    device, api = _fence_at(patched_hass, mocker, "10.0.0.2")
+    patched_hass.data["tuya_selfhost"]["entrance"] = _neighbour(mocker, "10.0.0.2")
+
+    with pytest.raises(HomeAssistantError):
+        await device.async_set_property("4", True)
+    api.set_multiple_values.assert_not_called()
+    api.status.assert_not_called()
+    assert device._get_unsent_properties() == {}
+
+    reserve = mocker.MagicMock()
+    device._api_standby = reserve
+    await device.async_set_property("3", True)
+    reserve.set_multiple_values.assert_called_once_with({"3": True}, nowait=True)
+    api.set_multiple_values.assert_not_called()
+
+
+async def test_the_address_is_only_taken_by_a_working_neighbour(patched_hass, mocker):
+    device, _ = _fence_at(patched_hass, mocker, "10.0.0.2")
+    domain = patched_hass.data["tuya_selfhost"]
+    domain["discovery"] = object()
+    assert not device._address_taken
+    domain["entrance"] = _neighbour(mocker, "10.0.0.9")
+    assert not device._address_taken
+    domain["entrance"] = _neighbour(mocker, "10.0.0.2", answering=False)
+    assert not device._address_taken
+    domain["entrance"] = _neighbour(mocker, "10.0.0.2")
+    assert device._address_taken
+    device._cached_state["updated_at"] = time()
+    assert not device._address_taken
+
+
+async def test_the_loop_leaves_a_taken_address_alone(patched_hass, mocker):
+    device, api = _fence_at(patched_hass, mocker, "10.0.0.2")
+    patched_hass.data["tuya_selfhost"]["entrance"] = _neighbour(mocker, "10.0.0.2")
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+        device._running = len(waits) < 3
+
+    mocker.patch("custom_components.tuya_selfhost.device.asyncio.sleep", new=sleep)
+    device._running = True
+    await device.receive_loop()
+
+    assert waits == [5, 5, 5]
+    api.status.assert_not_called()
+    api.receive.assert_not_called()

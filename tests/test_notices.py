@@ -87,6 +87,26 @@ async def test_a_run_notifies_home_assistant_and_every_phone(hass):
     assert calls[0][1]["data"]["url"] == "/tuya-selfhost?notifications"
 
 
+async def test_an_unanswered_command_is_told_in_the_house_language(
+    hass, enable_custom_integrations
+):
+    calls = _phones(hass, "mobile_app_iphone")
+    entity_id = _automation(hass, "tuya_auto_fence", "fence")
+    hass.config.language = "pt-BR"
+    # As the trace records it: in English, without the final period.
+    error = (
+        "Cerca did not answer. If the Tuya app is open on a phone at home, "
+        "close it and try again"
+    )
+
+    await _run(hass, Notices(hass), entity_id, ("error", error))
+    assert "Cerca não respondeu." in calls[-1][1]["message"]
+    assert "did not answer" not in calls[-1][1]["message"]
+
+    await _run(hass, Notices(hass), entity_id, ("error", "Entity not found"))
+    assert calls[-1][1]["message"].endswith(": Entity not found")
+
+
 async def test_only_the_chosen_phones_get_it(hass):
     calls = _phones(hass, "mobile_app_iphone", "mobile_app_iphone_ana")
     entity_id = _automation(hass, "tuya_auto_lamp", "lamp")
