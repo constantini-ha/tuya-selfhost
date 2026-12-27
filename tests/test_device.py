@@ -1092,7 +1092,12 @@ async def test_with_wifi_cut_nothing_reaches_it(off_wifi, mocker):
         device._running = left[0] > 0
 
     mocker.patch("custom_components.tuya_selfhost.device.asyncio.sleep", new=sleep)
+    closed_first = []
+    reserve.status.side_effect = lambda: closed_first.append(
+        api.set_socketPersistent.called
+    )
     assert [poll async for poll in loop] == []
+    assert closed_first == [True]
     await device.async_refresh()
     api.status.assert_not_called()
     api.receive.assert_not_called()

@@ -461,11 +461,12 @@ class TuyaLocalDevice(object):
 
         last_heartbeat = self._cached_state.get("updated_at", 0)
         while self._running:
+            if self._link == LINK_BLE and persist:
+                # Before the read below, which can take a minute.
+                persist = False
+                self._api.set_socketPersistent(False)
             await self._keep_up_over_reserve()
             if self._link == LINK_BLE:
-                if persist:
-                    persist = False
-                    self._api.set_socketPersistent(False)
                 await asyncio.sleep(1)
                 continue
             if self._address_taken:
