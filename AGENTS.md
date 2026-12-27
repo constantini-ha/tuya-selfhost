@@ -686,8 +686,10 @@ contradicts your instinct, trust the note.
   took their old addresses. Since 2026.12.4 only a responding device is paired, and a
   learned radio that disagrees is dropped and learned again.
 - **The owner picks how a device is reached** (`link` in the entry options, from 2026.12.5):
-  `auto` (Wi-Fi, then Bluetooth), `wifi` or `ble`, in the panel's Wi-Fi tab, in the device's
-  settings and in the options form. It is applied to the running device (`set_link`, called by
+  `auto` (Wi-Fi, then Bluetooth), `wifi` or `ble`, only behind the gear inside the device
+  (and in the options form): the owner did not want it in the Network tab, which just says
+  "Wi-Fi cut". Option names stay short (`Wi-Fi - Bluetooth`, `Wi-Fi`, `Bluetooth`), with one
+  line under the select saying what it does. It is applied to the running device (`set_link`, called by
   `async_update_entry` when nothing else changed), so entities never go unavailable for it.
   With `ble` nothing may touch Wi-Fi: the receive loop closes the socket, `async_refresh` and
   the LAN sweep skip the device, the options form saves without a test, and an answer already

@@ -80,9 +80,7 @@ ha-card { margin-bottom:16px; overflow:hidden }
 .pill.warn { background:var(--warning-color,#ffa726); color:#111 }
 .pill.bad { background:var(--error-color,#db4437); color:#fff }
 .net .advice { margin-top:3px }
-.link { margin-top:8px }
-.link select { width:100%; max-width:340px }
-.link .muted { margin-top:5px }
+.link .muted { margin-top:6px }
 .qr { display:flex; justify-content:center; padding:8px 0 4px }
 .qr svg { border-radius:10px }
 .dev { display:flex; align-items:center; gap:14px; padding:16px;
@@ -2234,26 +2232,28 @@ class TuyaSelfhostPanel extends HTMLElement {
   _linkPicker(device) {
     const radio = this._radioOf(device);
     const box = document.createElement("div");
-    box.className = "link";
-    const pick = document.createElement("select");
-    pick.setAttribute("aria-label", this._t("link_title") + ": " + device.name);
-    for (const id of ["auto", "wifi", "ble"]) {
+    box.className = "block link";
+    box.innerHTML = `<div class="blockhead"><h3>${this._t("link_title")}</h3><select></select></div>`;
+    const pick = box.querySelector("select");
+    pick.setAttribute("aria-label", this._t("link_title"));
+    const unheard = !radio && device.link !== "ble";
+    for (const [id, key] of [["auto", "link_auto"], ["wifi", "net_wifi"], ["ble", "net_bluetooth"]]) {
       const option = document.createElement("option");
       option.value = id;
-      option.disabled = id === "ble" && !radio && device.link !== "ble";
-      option.textContent = this._t(option.disabled ? "link_ble_unheard" : "link_" + id);
+      option.textContent = this._t(key);
       option.selected = id === device.link;
+      option.disabled = id === "ble" && unheard;
       pick.appendChild(option);
     }
     pick.addEventListener("change", () => this._setLink(device, pick.value));
-    box.appendChild(pick);
     const say = (key) => {
       const line = document.createElement("div");
       line.className = "muted";
       line.textContent = this._t(key);
       box.appendChild(line);
     };
-    if (device.link !== "auto") say(`link_${device.link}_help`);
+    say(`link_${device.link}_help`);
+    if (unheard) say("link_unheard");
     if (device.link === "ble" && !(radio && radio.in_range && radio.ready)) say("link_ble_away");
     return box;
   }
@@ -2278,14 +2278,13 @@ class TuyaSelfhostPanel extends HTMLElement {
       setTimeout(() => this._loadReport(), 0);
       this._report = "loading";
     }
-    const loading = this._report === "loading";
-    const device = !loading && this._report.find((one) => one.entry_id === entry.entry_id);
-    if (!loading && !(device && device.link)) return null;
+    if (this._report !== "loading") {
+      const device = this._report.find((one) => one.entry_id === entry.entry_id);
+      return device && device.link ? this._linkPicker(device) : null;
+    }
     const box = document.createElement("div");
     box.className = "block";
-    box.innerHTML = `<h3>${this._t("link_title")}</h3>`;
-    if (loading) box.insertAdjacentHTML("beforeend", `<div class="muted">${this._t("loading")}</div>`);
-    else box.appendChild(this._linkPicker(device));
+    box.innerHTML = `<h3>${this._t("link_title")}</h3><div class="muted">${this._t("loading")}</div>`;
     return box;
   }
 
@@ -2299,7 +2298,7 @@ class TuyaSelfhostPanel extends HTMLElement {
   // Only the exceptions earn a line of their own; for the rest the pill says it,
   // and eleven copies of the same sentence are harder to read than none.
   _netAdvice(device) {
-    if (device.link === "ble") return null;
+    if (device.link === "ble") return "link_ble_help";
     if (!device.local) return "net_silent_help";
     if (device.role === "gateway") return "net_keep_online";
     if (device.role === "sub-device") return "net_via_gateway";
@@ -2528,8 +2527,7 @@ class TuyaSelfhostPanel extends HTMLElement {
     const head = document.createElement("div");
     head.className = "block";
     head.innerHTML = `<h3>${this._t("network_title")}</h3>
-      <div class="muted">${this._t("network_intro")}</div>
-      <div class="muted" style="margin-top:6px">${this._t("link_choose")}</div>`;
+      <div class="muted">${this._t("network_intro")}</div>`;
     box.appendChild(head);
 
     if (this._report === undefined) {
@@ -2565,7 +2563,6 @@ class TuyaSelfhostPanel extends HTMLElement {
       row.querySelectorAll("button.copyable").forEach((button) =>
         button.addEventListener("click", () => this._copy(button.dataset.copy,
           this._t("copied_value", { value: button.dataset.copy }))));
-      if (device.link && this._isAdmin()) row.querySelector(".grow").appendChild(this._linkPicker(device));
       body.appendChild(row);
     }
     box.appendChild(body);

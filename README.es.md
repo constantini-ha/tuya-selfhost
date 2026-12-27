@@ -40,6 +40,9 @@ respondiendo. La acción `network_report` lista la MAC de cada uno justo para es
 Y si el Wi-Fi se cae, el dispositivo cuyo módulo también tiene **Bluetooth** sigue
 recibiendo la orden por él. La radio se encuentra sola; no hay nada que configurar.
 
+Para elegirlo tú, abre el dispositivo y toca su engranaje: **Wi-Fi - Bluetooth**,
+**Wi-Fi** o **Bluetooth**, que corta el Wi-Fi de ese dispositivo.
+
 ## Instalación
 
 [![Abrir en Marketplace](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=constantini-ha&repository=tuya-selfhost&category=integration)
@@ -122,9 +125,7 @@ que se envió. Receta completa en
 
 El engranaje de arriba tiene la pestaña **Red**, con una subpestaña por radio.
 **Wi-Fi** lista cada dispositivo con su dirección y MAC, listo para bloquear en
-el router. En cada uno eliges por dónde le habla Home Assistant: Wi-Fi con el
-Bluetooth de reserva, solo Wi-Fi, o solo Bluetooth, que corta el Wi-Fi de ese
-dispositivo. **Bluetooth** muestra las radios Tuya que Home Assistant oye ahora,
+el router. **Bluetooth** muestra las radios Tuya que Home Assistant oye ahora,
 con su señal — el dispositivo Wi-Fi que también tiene Bluetooth aparece ahí,
 porque esa es su reserva cuando el Wi-Fi se cae. **Zigbee** empareja y lista lo
 que cuelga de la red Zigbee del propio Home Assistant: el dispositivo que aún se

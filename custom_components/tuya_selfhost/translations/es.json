@@ -100,9 +100,9 @@
         },
         "link": {
             "options": {
-                "auto": "Wi-Fi, luego Bluetooth",
-                "wifi": "Solo Wi-Fi",
-                "ble": "Solo Bluetooth (Wi-Fi cortado)"
+                "auto": "Wi-Fi - Bluetooth",
+                "wifi": "Wi-Fi",
+                "ble": "Bluetooth"
             }
         }
     },
