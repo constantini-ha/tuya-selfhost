@@ -13,7 +13,9 @@ SERVICE_UUID = "0000a201-0000-1000-8000-00805f9b34fb"
 
 MANUFACTURER_DATA_ID = 0x07D0
 
-RESPONSE_WAIT_TIMEOUT = 60
+RESPONSE_WAIT_TIMEOUT = 10
+# Each one already retries on its own; a command must not keep trying long after it was given up.
+CONNECT_ATTEMPTS = 3
 
 class TuyaBLECode(Enum):
     FUN_SENDER_DEVICE_INFO = 0x0000

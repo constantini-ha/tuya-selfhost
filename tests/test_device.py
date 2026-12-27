@@ -955,3 +955,90 @@ async def test_the_loop_leaves_a_taken_address_alone(patched_hass, mocker):
     assert waits == [5, 5, 5]
     api.status.assert_not_called()
     api.receive.assert_not_called()
+
+
+@pytest.fixture
+def off_wifi(patched_hass, mocker):
+    """Any device whose Wi-Fi stopped answering a while ago, with its radio nearby."""
+    mocker.patch(
+        "custom_components.tuya_selfhost.device.asyncio.sleep", new=mocker.AsyncMock()
+    )
+    device, api = _fence_at(patched_hass, mocker, "10.0.0.2")
+    api.status.return_value = {"Err": "905", "Error": "Network Error"}
+    api.set_multiple_values.return_value = {"Err": "905", "Error": "Network Error"}
+    reserve = mocker.MagicMock(in_range=True)
+    reserve.set_multiple_values.side_effect = lambda dps, nowait: {
+        "dps": {"1": False, **dps}
+    }
+    reserve.status.return_value = {"dps": {"1": False, "3": True}}
+    device._api_standby = reserve
+    device._silent_since = time() - 61
+    return device, api, reserve
+
+
+async def test_bluetooth_goes_first_once_wifi_is_known_to_be_gone(off_wifi):
+    device, api, reserve = off_wifi
+    await device.async_set_property("3", True)
+    reserve.set_multiple_values.assert_called_once_with({"3": True}, nowait=True)
+    api.set_multiple_values.assert_not_called()
+
+    # The state stays through failed Wi-Fi polls, and so does the way in.
+    await device._retry_on_failed_connection(lambda: api.status(), "poll")
+    assert device.get_property("3") is True
+    assert device.get_property("1") is False
+    assert device.has_returned_state
+    assert device.should_poll and not device.is_responding
+    await device.async_set_property("3", False)
+    api.set_multiple_values.assert_not_called()
+    assert device.get_property("3") is False
+
+
+async def test_wifi_goes_first_when_it_only_just_failed(off_wifi):
+    device, api, reserve = off_wifi
+    device._silent_since = None
+    await device.async_set_property("3", True)
+    assert api.status.call_count == 3
+    reserve.set_multiple_values.assert_called_once()
+    assert device.get_property("3") is True
+
+
+async def test_failing_on_both_is_an_error(off_wifi):
+    from homeassistant.exceptions import HomeAssistantError
+
+    device, _, reserve = off_wifi
+    reserve.set_multiple_values.side_effect = ConnectionError("not confirmed")
+    with pytest.raises(HomeAssistantError):
+        await device.async_set_property("3", True)
+    assert device.get_property("3") is None
+    reserve.close.assert_called_once()
+
+
+async def test_the_state_is_read_over_bluetooth_while_wifi_is_gone(off_wifi):
+    device, _, reserve = off_wifi
+    await device._keep_up_over_reserve()
+    await device._keep_up_over_reserve()
+    reserve.status.assert_called_once()
+    reserve.close.assert_called_once()
+    assert device.get_property("3") is True
+
+    device._reserve_at = device._reserve_tried = time() - 901
+    reserve.in_range = False
+    await device._keep_up_over_reserve()
+    reserve.status.assert_called_once()
+    assert device.get_property("3") is None
+
+
+async def test_bluetooth_is_left_alone_while_wifi_works(off_wifi):
+    device, _, reserve = off_wifi
+    device._silent_since = None
+    await device._keep_up_over_reserve()
+    reserve.status.assert_not_called()
+
+
+async def test_wifi_back_takes_over_from_what_bluetooth_said(off_wifi):
+    device, api, _ = off_wifi
+    device._reserve_state = {"3": True}
+    api.status.return_value = {"dps": {"3": False}}
+    device._refresh_cached_state()
+    assert device.get_property("3") is False
+    assert device._reserve_state == {} and not device._wifi_gone

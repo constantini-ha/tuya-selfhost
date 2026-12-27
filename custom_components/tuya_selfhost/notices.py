@@ -8,15 +8,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+from collections.abc import Callable
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components import persistent_notification, websocket_api
-from homeassistant.core import Event, HomeAssistant, callback
+from homeassistant.const import EVENT_CALL_SERVICE, STATE_UNAVAILABLE
+from homeassistant.core import DOMAIN as HA_DOMAIN, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
+from homeassistant.helpers.target import (
+    TargetSelection,
+    async_extract_referenced_entity_ids,
+)
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util import dt as dt_util, slugify
 
@@ -32,37 +39,61 @@ PANEL_PATH = "/tuya-selfhost"
 WAIT = 120
 # Without a trace by then (traces turned off), the notice only says it ran.
 NO_TRACE = 5
+# Parts of a run that only ask something; an error there is not a command that failed.
+CHECKS = re.compile(r"/(conditions?|if|while|until)(/|$)")
 
 TEXTS = {
     "en": {
         "done": "Done at {time}.",
         "failed": "Did not work at {time}: {error}",
+        "offline": "Ran at {time}, but was offline: {names}.",
         "stopped": "Stopped before the end, at {time}.",
         "ran": "Ran at {time}.",
     },
     "pt": {
         "done": "Feito às {time}.",
         "failed": "Não deu certo às {time}: {error}",
+        "offline": "Rodou às {time}, mas estava fora do ar: {names}.",
         "stopped": "Parou antes do fim, às {time}.",
         "ran": "Rodou às {time}.",
     },
     "es": {
         "done": "Hecho a las {time}.",
         "failed": "No funcionó a las {time}: {error}",
+        "offline": "Se ejecutó a las {time}, pero sin conexión: {names}.",
         "stopped": "Se detuvo antes del final, a las {time}.",
         "ran": "Se ejecutó a las {time}.",
     },
 }
 
 
-def notice_text(language: str | None, execution: str | None, error: str | None) -> str:
+def notice_text(
+    language: str | None,
+    execution: str | None,
+    error: str | None,
+    offline: list[str] | None = None,
+) -> str:
     texts = TEXTS.get((language or "en").split("-")[0], TEXTS["en"])
     time = dt_util.now().strftime("%H:%M")
     if error:
         return texts["failed"].format(time=time, error=error)
+    if offline:
+        return texts["offline"].format(time=time, names=", ".join(offline))
     if execution is None:
         return texts["ran"].format(time=time)
     return texts["done" if execution == "finished" else "stopped"].format(time=time)
+
+
+def step_errors(trace: dict[str, Any]) -> list[str]:
+    """Errors of actions told to go on; an action tried again counts by its last try."""
+    errors: list[str] = []
+    for path, tries in (trace.get("trace") or {}).items():
+        if not path.startswith("action/") or CHECKS.search(path) or not tries:
+            continue
+        error = tries[-1].get("error")
+        if error and error not in errors:
+            errors.append(error)
+    return errors
 
 
 class Notices:
@@ -117,22 +148,53 @@ class Notices:
         if not setting["on"]:
             return
         name = event.data.get("name") or entry.original_name or entry.entity_id
+        offline, unsub = self._watch_offline(event.context.id)
         self.hass.async_create_background_task(
-            self._notify(entry.unique_id, name, event.context.id, setting["phones"]),
+            self._notify(
+                entry.unique_id,
+                name,
+                event.context.id,
+                setting["phones"],
+                offline,
+                unsub,
+            ),
             f"{DOMAIN} automation notice",
         )
 
+    @callback
+    def _watch_offline(self, context_id: str) -> tuple[dict[str, str], Callable]:
+        """Home Assistant skips an unavailable entity in silence, whatever its integration."""
+        offline: dict[str, str] = {}
+
+        @callback
+        def on_call(event: Event) -> None:
+            if event.context.id != context_id:
+                return
+            target = TargetSelection(event.data.get("service_data") or {})
+            if not target.has_any_target:
+                return
+            found = async_extract_referenced_entity_ids(self.hass, target)
+            domain = event.data.get("domain")
+            for entity_id in found.referenced | found.indirectly_referenced:
+                state = self.hass.states.get(entity_id)
+                if state is None or state.state != STATE_UNAVAILABLE:
+                    continue
+                if domain in (HA_DOMAIN, entity_id.split(".")[0]):
+                    offline[entity_id] = state.name
+
+        return offline, self.hass.bus.async_listen(EVENT_CALL_SERVICE, on_call)
+
     async def _outcome(
         self, automation_id: str, context_id: str
-    ) -> tuple[str | None, str | None]:
-        """How the run ended and its error, read from its trace once it stops."""
+    ) -> tuple[str | None, list[str]]:
+        """How the run ended and its errors, read from its trace once it stops."""
         try:
             from homeassistant.components.trace.util import (  # noqa: PLC0415
                 async_get_trace,
                 async_list_contexts,
             )
         except ImportError:
-            return None, None
+            return None, []
         key = f"automation.{automation_id}"
         for second in range(WAIT):
             await asyncio.sleep(1)
@@ -140,14 +202,15 @@ class Notices:
                 run = (await async_list_contexts(self.hass, key)).get(context_id)
                 trace = run and await async_get_trace(self.hass, key, run["run_id"])
             except KeyError, AttributeError, TypeError:
-                return None, None
+                return None, []
             if not run:
                 if second >= NO_TRACE:
-                    return None, None
+                    return None, []
                 continue
             if trace.get("state") == "stopped":
-                return trace.get("script_execution"), trace.get("error")
-        return None, None
+                errors = [trace["error"]] if trace.get("error") else step_errors(trace)
+                return trace.get("script_execution"), errors
+        return None, []
 
     async def _translated(self, error: str) -> str:
         """Home Assistant records errors in English only; say ours in the house's language."""
@@ -167,15 +230,25 @@ class Notices:
         return local.replace("{name}", error[len(before) : error.index(after)])
 
     async def _notify(
-        self, automation_id: str, name: str, context_id: str, chosen: list[str] | None
+        self,
+        automation_id: str,
+        name: str,
+        context_id: str,
+        chosen: list[str] | None,
+        offline: dict[str, str],
+        unsub: Callable,
     ) -> None:
-        execution, error = await self._outcome(automation_id, context_id)
+        try:
+            execution, errors = await self._outcome(automation_id, context_id)
+        finally:
+            unsub()
         # In restart mode a newer run took over; that one gives the notice.
         if execution == "cancelled":
             return
-        if error:
-            error = await self._translated(error)
-        message = notice_text(self.hass.config.language, execution, error)
+        error = " ".join([await self._translated(error) for error in errors])
+        message = notice_text(
+            self.hass.config.language, execution, error, sorted(offline.values())
+        )
         tag = f"{DOMAIN}_{automation_id}"
         url = f"{PANEL_PATH}?notifications"
         persistent_notification.async_create(

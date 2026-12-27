@@ -4,11 +4,14 @@ from unittest.mock import AsyncMock, patch
 
 from homeassistant.components import persistent_notification
 from homeassistant.core import Context, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 
 from custom_components.tuya_selfhost.notices import (
     Notices,
     notice_text,
+    step_errors,
 )
 
 
@@ -73,7 +76,7 @@ async def test_a_run_notifies_home_assistant_and_every_phone(hass):
     entity_id = _automation(hass, "tuya_auto_lamp", "lamp")
     notices = Notices(hass)
 
-    await _run(hass, notices, entity_id, ("finished", None))
+    await _run(hass, notices, entity_id, ("finished", []))
 
     shown = persistent_notification._async_get_or_create_notifications(hass)
     notice = shown["tuya_selfhost_tuya_auto_lamp"]
@@ -99,11 +102,11 @@ async def test_an_unanswered_command_is_told_in_the_house_language(
         "close it and try again"
     )
 
-    await _run(hass, Notices(hass), entity_id, ("error", error))
+    await _run(hass, Notices(hass), entity_id, ("error", [error]))
     assert "Cerca não respondeu." in calls[-1][1]["message"]
     assert "did not answer" not in calls[-1][1]["message"]
 
-    await _run(hass, Notices(hass), entity_id, ("error", "Entity not found"))
+    await _run(hass, Notices(hass), entity_id, ("error", ["Entity not found"]))
     assert calls[-1][1]["message"].endswith(": Entity not found")
 
 
@@ -115,7 +118,7 @@ async def test_only_the_chosen_phones_get_it(hass):
         "tuya_auto_lamp", True, ["mobile_app_iphone", "mobile_app_gone"]
     )
 
-    await _run(hass, notices, entity_id, ("error", "Abajur não respondeu."))
+    await _run(hass, notices, entity_id, ("error", ["Abajur não respondeu."]))
 
     assert [service for service, _ in calls] == ["mobile_app_iphone"]
     assert "Abajur não respondeu." in calls[0][1]["message"]
@@ -127,8 +130,8 @@ async def test_quiet_when_off_or_replaced_by_a_newer_run(hass):
     lamp = _automation(hass, "tuya_auto_lamp", "lamp")
     notices = Notices(hass)
 
-    await _run(hass, notices, other, ("finished", None))
-    await _run(hass, notices, lamp, ("cancelled", None))
+    await _run(hass, notices, other, ("finished", []))
+    await _run(hass, notices, lamp, ("cancelled", []))
 
     assert calls == []
     assert persistent_notification._async_get_or_create_notifications(hass) == {}
@@ -160,7 +163,7 @@ async def test_the_outcome_comes_from_the_trace_once_it_stops(hass):
     ):
         assert await notices._outcome("tuya_auto_lamp", context.id) == (
             "error",
-            "Abajur não respondeu.",
+            ["Abajur não respondeu."],
         )
 
 
@@ -175,5 +178,85 @@ async def test_without_a_trace_it_only_says_it_ran(hass):
             "custom_components.tuya_selfhost.notices.asyncio.sleep", AsyncMock()
         ) as sleep,
     ):
-        assert await notices._outcome("tuya_auto_lamp", "ctx") == (None, None)
+        assert await notices._outcome("tuya_auto_lamp", "ctx") == (None, [])
     assert sleep.await_count == 6
+
+
+def test_a_step_tried_again_counts_by_its_last_try():
+    trace = {
+        "trace": {
+            "trigger/0": [{}],
+            "action/0/repeat/sequence/0": [{"error": "Lamp did not answer"}, {}],
+            "action/1": [{"error": "Pump did not answer"}],
+            "action/2/if/condition/0": [{"error": "unknown entity"}],
+            "action/3": [{"error": "Pump did not answer"}],
+        }
+    }
+    assert step_errors(trace) == ["Pump did not answer"]
+
+
+async def _automation_run(hass, actions):
+    """A real automation, from the trigger to the notice."""
+    calls = _phones(hass, "mobile_app_iphone")
+    notices = Notices(hass)
+    await notices.async_start()
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "id": "tuya_auto_night",
+                "alias": "Night",
+                "triggers": {"trigger": "event", "event_type": "go"},
+                "actions": actions,
+            }
+        },
+    )
+    hass.bus.async_fire("go")
+    await hass.async_block_till_done(wait_background_tasks=True)
+    notices.async_stop()
+    return calls[-1][1]["message"]
+
+
+async def test_one_silent_device_does_not_hold_back_the_others(hass):
+    reached = []
+
+    async def turn_off(call: ServiceCall):
+        if call.data["entity_id"] == ["switch.pump"]:
+            raise HomeAssistantError("Pump did not answer")
+        reached.extend(call.data["entity_id"])
+
+    hass.services.async_register("switch", "turn_off", turn_off)
+    steps = [
+        {
+            "action": "switch.turn_off",
+            "target": {"entity_id": [entity_id]},
+            "continue_on_error": True,
+        }
+        for entity_id in ("switch.pump", "switch.lamp")
+    ]
+
+    message = await _automation_run(hass, steps)
+
+    assert reached == ["switch.lamp"]
+    assert "Did not work at" in message
+    assert "Pump did not answer" in message
+
+
+async def test_a_device_home_assistant_skipped_is_not_reported_as_done(hass):
+    hass.states.async_set("switch.pump", "unavailable", {"friendly_name": "Pump"})
+    hass.states.async_set("switch.lamp", "on", {"friendly_name": "Lamp"})
+    hass.states.async_set("switch.fence", "unknown", {"friendly_name": "Fence"})
+    hass.services.async_register("switch", "turn_off", AsyncMock())
+
+    message = await _automation_run(
+        hass,
+        [
+            {
+                "action": "switch.turn_off",
+                "target": {"entity_id": ["switch.pump", "switch.lamp", "switch.fence"]},
+            }
+        ],
+    )
+
+    assert message.endswith("but was offline: Pump.")

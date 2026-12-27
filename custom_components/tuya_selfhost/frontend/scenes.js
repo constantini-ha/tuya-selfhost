@@ -111,7 +111,10 @@ export function decode(step) {
 
 export function encode(task) {
   if (task.kind === "wait") return { delay: { seconds: task.seconds } };
-  if (task.kind === "do") return { action: SERVICE[task.act], target: { entity_id: task.entity } };
+  // One device that does not answer must not hold back the steps after it.
+  if (task.kind === "do") {
+    return { action: SERVICE[task.act], target: { entity_id: task.entity }, continue_on_error: true };
+  }
   return task.raw;
 }
 

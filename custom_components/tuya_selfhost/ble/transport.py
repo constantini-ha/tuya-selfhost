@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import queue
 from typing import Any
@@ -13,7 +14,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.components import bluetooth as ha_bluetooth
 
 from .discovery import uuid_from_advertisement
-from .reserve import known_uuid, remember_uuid
+from .reserve import known_types, known_uuid, remember_uuid
 from .manager import AbstaractTuyaBLEDeviceManager, TuyaBLEDeviceCredentials
 from .tuya_ble import TuyaBLEDataPoint, TuyaBLEDataPointType, TuyaBLEDevice
 
@@ -99,8 +100,21 @@ class TuyaBleTransport:
     # bridging
 
     def _run(self, coro):
-        return asyncio.run_coroutine_threadsafe(coro, self._hass.loop).result(
-            CALL_TIMEOUT
+        future = asyncio.run_coroutine_threadsafe(coro, self._hass.loop)
+        try:
+            return future.result(CALL_TIMEOUT)
+        except TimeoutError as err:
+            # Left running, the command would go out on its own much later.
+            future.cancel()
+            raise ConnectionError(f"{self._address} took too long to answer") from err
+
+    @property
+    def in_range(self) -> bool:
+        """Whether the radio is being heard right now."""
+        if "bluetooth" not in self._hass.config.components:
+            return False
+        return bool(
+            bluetooth.async_address_present(self._hass, self._address, connectable=True)
         )
 
     async def _async_device(self) -> TuyaBLEDevice:
@@ -157,14 +171,51 @@ class TuyaBleTransport:
 
     def _on_datapoints(self, datapoints: list[TuyaBLEDataPoint]) -> None:
         """Queue a push so receive() can hand it to the polling loop."""
-        self._updates.put({str(dp.id): dp.value for dp in datapoints})
+        self._updates.put(self._as_dps(datapoints))
 
-    @staticmethod
-    def _as_dps(device: TuyaBLEDevice) -> dict[str, Any]:
-        return {
-            str(dp.id): dp.value
-            for dp in device.datapoints._datapoints.values()  # noqa: SLF001
-        }
+    def _as_dps(self, datapoints) -> dict[str, Any]:
+        """The values as Wi-Fi gives them: a mode by name, raw bytes in base64."""
+        types = known_types(self._hass, self._device_id) or {}
+        dps = {}
+        for dp in datapoints:
+            value = dp.value
+            if dp.type is TuyaBLEDataPointType.DT_ENUM:
+                names = types.get(str(dp.id))
+                if not isinstance(names, list) or not 0 <= value < len(names):
+                    continue
+                value = names[value]
+            elif dp.type is TuyaBLEDataPointType.DT_RAW:
+                value = base64.b64encode(value).decode()
+            elif dp.type is TuyaBLEDataPointType.DT_BITMAP:
+                value = int.from_bytes(value, "big")
+            dps[str(dp.id)] = value
+        return dps
+
+    def _state(self, device: TuyaBLEDevice) -> dict[str, Any]:
+        return self._as_dps(device.datapoints._datapoints.values())  # noqa: SLF001
+
+    def _for_radio(self, dp_id: str, value: Any) -> tuple[TuyaBLEDataPointType, Any]:
+        """The other way: Bluetooth takes a mode by its number and bytes as they are."""
+        types = known_types(self._hass, self._device_id)
+        kind = (types or {}).get(str(dp_id))
+        if isinstance(value, bool):
+            return TuyaBLEDataPointType.DT_BOOL, value
+        if isinstance(value, int):
+            if kind == "bitmap":
+                return TuyaBLEDataPointType.DT_BITMAP, value.to_bytes(4, "big")
+            return TuyaBLEDataPointType.DT_VALUE, value
+        if isinstance(value, (bytes, bytearray)):
+            return TuyaBLEDataPointType.DT_RAW, bytes(value)
+        if types is None:
+            # A mode sent as text is confirmed and ignored, so it would look done.
+            raise ConnectionError(
+                f"{self._address}: what datapoint {dp_id} takes over Bluetooth is not known yet"
+            )
+        if isinstance(kind, list):
+            return TuyaBLEDataPointType.DT_ENUM, kind.index(value)
+        if kind == "raw":
+            return TuyaBLEDataPointType.DT_RAW, base64.b64decode(value)
+        return TuyaBLEDataPointType.DT_STRING, str(value)
 
     # ------------------------------------------------------------------
     # the tinytuya surface
@@ -172,15 +223,17 @@ class TuyaBleTransport:
     def status(self) -> dict[str, Any]:
         device = self._run(self._async_device())
         self._run(self._async_status(device))
-        return {"dps": self._as_dps(device)}
+        return {"dps": self._state(device)}
 
     async def _async_status(self, device: TuyaBLEDevice) -> None:
         """Ask for the state and give the datapoint notifications time to land."""
         await device.update()
+        heard = 0
         for _ in range(STATUS_SETTLE_STEPS):
-            if len(device.datapoints):
-                return
             await asyncio.sleep(0.25)
+            if heard and len(device.datapoints) == heard:
+                return
+            heard = len(device.datapoints)
 
     def updatedps(self, dps=None) -> dict[str, Any]:
         return self.status()
@@ -200,19 +253,20 @@ class TuyaBleTransport:
         return self.set_multiple_values({dp_index: value}, nowait=nowait)
 
     def set_multiple_values(self, properties: dict, nowait: bool = False):
+        values = {int(k): self._for_radio(k, v) for k, v in properties.items()}
         device = self._run(self._async_device())
 
         async def _write():
-            for dp_id, value in properties.items():
-                datapoint = device.datapoints[int(dp_id)]
-                if datapoint is None:
-                    datapoint = device.get_or_create_datapoint(
-                        int(dp_id), _guess_type(value), value
-                    )
+            device.datapoints.begin_update()
+            for dp_id, (kind, value) in values.items():
+                datapoint = device.get_or_create_datapoint(dp_id, kind, value)
                 await datapoint.set_value(value)
+            await device.datapoints.end_update()
 
         self._run(_write())
-        return {"dps": {str(k): v for k, v in properties.items()}}
+        return {
+            "dps": {**self._state(device), **{str(k): v for k, v in properties.items()}}
+        }
 
     # Settings that only mean something to a TCP socket.
     def set_socketPersistent(self, *_args, **_kwargs) -> None:
@@ -232,13 +286,3 @@ class TuyaBleTransport:
         if device is not None:
             self._run(device.stop())
         self._device = None
-
-
-def _guess_type(value: Any) -> TuyaBLEDataPointType:
-    if isinstance(value, bool):
-        return TuyaBLEDataPointType.DT_BOOL
-    if isinstance(value, int):
-        return TuyaBLEDataPointType.DT_VALUE
-    if isinstance(value, (bytes, bytearray)):
-        return TuyaBLEDataPointType.DT_RAW
-    return TuyaBLEDataPointType.DT_STRING

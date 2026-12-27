@@ -30,6 +30,7 @@ from .const import (
     CHARACTERISTIC_WRITE,
     GATT_MTU,
     MANUFACTURER_DATA_ID,
+    CONNECT_ATTEMPTS,
     RESPONSE_WAIT_TIMEOUT,
     SERVICE_UUID,
     TuyaBLECode,
@@ -205,8 +206,9 @@ class TuyaBLEDataPoints:
         if self._update_started > 0:
             self._update_started -= 1
             if self._update_started == 0 and len(self._updated_datapoints) > 0:
-                await self._owner._send_datapoints(self._updated_datapoints)
-                self._updated_datapoints = []
+                # Emptied first: a send that fails must not ride along with the next one.
+                updated, self._updated_datapoints = self._updated_datapoints, []
+                await self._owner._send_datapoints(updated)
 
     def _update_from_device(
         self,
@@ -271,6 +273,7 @@ class TuyaBLEDevice:
         self._current_seq_num = 1
         self._seq_num_lock = asyncio.Lock()
 
+        self._dp_sn = 0
         self._is_bound = False
         self._flags = 0
         self._protocol_version = 2
@@ -667,7 +670,7 @@ class TuyaBLEDevice:
             await asyncio.sleep(0.01)
             if self._client and self._client.is_connected and self._is_paired:
                 return
-            attempts_count = 100
+            attempts_count = CONNECT_ATTEMPTS
             while attempts_count > 0:
                 attempts_count -= 1
                 if attempts_count == 0:
@@ -703,7 +706,7 @@ class TuyaBLEDevice:
                         "%s: communication failed", self.address, exc_info=True
                     )
                     continue
-                except:
+                except Exception:
                     _LOGGER.debug("%s: unexpected error",
                                   self.address, exc_info=True)
                     continue
@@ -716,8 +719,8 @@ class TuyaBLEDevice:
                         await self._client.start_notify(
                             CHARACTERISTIC_NOTIFY, self._notification_handler
                         )
-                    except:  # [BLEAK_EXCEPTIONS, BleakNotFoundError]:
-                        self._client = None
+                    except Exception:
+                        await self._drop_client()
                         _LOGGER.error("%s: starting notifications failed",
                                       self.address, exc_info=True)
                         continue
@@ -734,14 +737,14 @@ class TuyaBLEDevice:
                             0,
                             True,
                         ):
-                            self._client = None
+                            await self._drop_client()
                             _LOGGER.error(
                                 "%s: Sending device info request failed",
                                 self.address,
                             )
                             continue
-                    except:  # [BLEAK_EXCEPTIONS, BleakNotFoundError]:
-                        self._client = None
+                    except Exception:
+                        await self._drop_client()
                         _LOGGER.error("%s: Sending device info request failed",
                                       self.address, exc_info=True)
                         continue
@@ -757,14 +760,14 @@ class TuyaBLEDevice:
                             0,
                             True,
                         ):
-                            self._client = None
+                            await self._drop_client()
                             _LOGGER.error(
                                 "%s: Sending pairing request failed",
                                 self.address,
                             )
                             continue
-                    except:  # [BLEAK_EXCEPTIONS, BleakNotFoundError]:
-                        self._client = None
+                    except Exception:
+                        await self._drop_client()
                         _LOGGER.error("%s: Sending pairing request failed",
                                       self.address, exc_info=True)
                         continue
@@ -784,6 +787,16 @@ class TuyaBLEDevice:
                 _LOGGER.error("%s: Not connected", self.address)
         else:
             _LOGGER.error("%s: No client device", self.address)
+
+    async def _drop_client(self) -> None:
+        """Close a session that did not get through; the module takes only one at a time."""
+        client, self._client = self._client, None
+        if client is None:
+            return
+        try:
+            await client.disconnect()
+        except BLEAK_EXCEPTIONS:
+            _LOGGER.debug("%s: closing a failed session", self.address, exc_info=True)
 
     async def _reconnect(self) -> None:
         """Attempt a reconnect"""
@@ -921,7 +934,13 @@ class TuyaBLEDevice:
         await self._ensure_connected()
         if self._expected_disconnect:
             return
-        await self._send_packet_while_connected(code, data, 0, wait_for_response)
+        # Silence here used to pass for a delivered command.
+        if not self._is_paired:
+            raise BleakError(f"{self.address} did not accept the session")
+        if not await self._send_packet_while_connected(
+            code, data, 0, wait_for_response
+        ):
+            raise BleakError(f"{self.address} did not confirm {code.name}")
 
     async def _send_response(
         self,
@@ -1011,14 +1030,6 @@ class TuyaBLEDevice:
                 )
                 raise
 
-    async def _resend_packets(self, packets: list[bytes]) -> None:
-        if self._expected_disconnect:
-            return
-        await self._ensure_connected()
-        if self._expected_disconnect:
-            return
-        await self._int_send_packet_while_connected(packets)
-
     async def _send_packets_locked(self, packets: list[bytes]) -> None:
         """Send command to device and read response."""
         try:
@@ -1033,9 +1044,8 @@ class TuyaBLEDevice:
                 BLEAK_BACKOFF_TIME,
                 ex,
             )
-            if self._is_paired:
-                asyncio.create_task(self._resend_packets(packets))
-            else:
+            # Never sent again from here: the caller was told it failed, and a pulse would repeat.
+            if not self._is_paired:
                 asyncio.create_task(self._reconnect())
             raise BleakError from ex
         except BleakError as ex:
@@ -1046,9 +1056,8 @@ class TuyaBLEDevice:
                 self.rssi,
                 ex,
             )
-            if self._is_paired:
-                asyncio.create_task(self._resend_packets(packets))
-            else:
+            # Never sent again from here: the caller was told it failed, and a pulse would repeat.
+            if not self._is_paired:
                 asyncio.create_task(self._reconnect())
             raise
 
@@ -1063,7 +1072,7 @@ class TuyaBLEDevice:
                         packet,
                         False,
                     )
-                except:
+                except Exception:
                     _LOGGER.error(
                         "%s: Error during sending packet",
                         self.address,
@@ -1123,11 +1132,17 @@ class TuyaBLEDevice:
 
     def _parse_datapoints_v3(
         self, timestamp: float, flags: int, data: bytes, start_pos: int
-    ) -> int:
+    ) -> None:
+        self._parse_datapoints(timestamp, flags, data, start_pos, 1)
+
+    def _parse_datapoints(
+        self, timestamp: float, flags: int, data: bytes, start_pos: int, len_size: int
+    ) -> None:
+        """Read id, type, length and value; protocol 4 gives the length two bytes."""
         datapoints: list[TuyaBLEDataPoint] = []
 
         pos = start_pos
-        while len(data) - pos >= 4:
+        while len(data) - pos >= 3 + len_size:
             id: int = data[pos]
             pos += 1
             _type: int = data[pos]
@@ -1135,8 +1150,8 @@ class TuyaBLEDevice:
                 raise TuyaBLEDataFormatError()
             type: TuyaBLEDataPointType = TuyaBLEDataPointType(_type)
             pos += 1
-            data_len: int = data[pos]
-            pos += 1
+            data_len = int.from_bytes(data[pos : pos + len_size], "big")
+            pos += len_size
             next_pos = pos + data_len
             if next_pos > len(data):
                 raise TuyaBLEDataLengthError()
@@ -1200,6 +1215,9 @@ class TuyaBLEDevice:
                     result = 0
                 self._is_paired = result == 0
 
+            case TuyaBLECode.FUN_SENDER_DPS | TuyaBLECode.FUN_SENDER_DPS_V4:
+                result = data[-1] if data else 0
+
             case TuyaBLECode.FUN_SENDER_DEVICE_STATUS:
                 if len(data) != 1:
                     raise TuyaBLEDataLengthError()
@@ -1262,6 +1280,16 @@ class TuyaBLEDevice:
                 self._parse_datapoints_v3(time.time(), flags, data, pos)
                 data = pack(">HBB", dp_seq_num, flags, 0)
                 asyncio.create_task(self._send_response(code, data, seq_num))
+
+            case TuyaBLECode.FUN_RECEIVE_DP_V4 | TuyaBLECode.FUN_RECEIVE_TIME_DP_V4:
+                # version(1) sn(4) type(1) flag(1), then a time when it has one.
+                pos = 7
+                if code is TuyaBLECode.FUN_RECEIVE_TIME_DP_V4:
+                    pos += 5
+                self._parse_datapoints(time.time(), data[6], data, pos, 2)
+                asyncio.create_task(
+                    self._send_response(code, data[:5] + bytes(1), seq_num)
+                )
 
         if response_to != 0:
             future = self._input_expected_responses.pop(response_to, None)
@@ -1393,8 +1421,8 @@ class TuyaBLEDevice:
         elif len(self._input_buffer) == self._input_expected_length:
             self._parse_input()
 
-    async def _send_datapoints_v3(self, datapoint_ids: list[int]) -> None:
-        """Send new values of datapoints to the device."""
+    def _pack_datapoints(self, datapoint_ids: list[int], length: str) -> bytes:
+        """The new values as id, type, length and value."""
         data = bytearray()
         for dp_id in datapoint_ids:
             dp = self._datapoints[dp_id]
@@ -1406,14 +1434,24 @@ class TuyaBLEDevice:
                 dp.type.name,
                 dp.value,
             )
-            data += pack(">BBB", dp.id, int(dp.type.value), len(value))
+            data += pack(f">BB{length}", dp.id, int(dp.type.value), len(value))
             data += value
-
-        await self._send_packet(TuyaBLECode.FUN_SENDER_DPS, data)
+        return bytes(data)
 
     async def _send_datapoints(self, datapoint_ids: list[int]) -> None:
         """Send new values of datapoints to the device."""
+        # The device only says which protocol it speaks once connected.
+        await self._ensure_connected()
         if self._protocol_version == 3:
-            await self._send_datapoints_v3(datapoint_ids)
+            await self._send_packet(
+                TuyaBLECode.FUN_SENDER_DPS, self._pack_datapoints(datapoint_ids, "B")
+            )
+        elif self._protocol_version == 4:
+            # Layout from Tuya's own source (TuyaOpen v1.5.0, ble_dp.c): version, sn, values.
+            self._dp_sn += 1
+            await self._send_packet(
+                TuyaBLECode.FUN_SENDER_DPS_V4,
+                pack(">BI", 0, self._dp_sn) + self._pack_datapoints(datapoint_ids, "H"),
+            )
         else:
             raise TuyaBLEDeviceError(0)

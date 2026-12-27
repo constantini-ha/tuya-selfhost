@@ -55,6 +55,13 @@ def _collect_possible_matches(cached_state, product_ids):
     return list(possible_matches(cached_state, product_ids))
 
 
+# Silent on Wi-Fi this long, a device is spoken to over Bluetooth first (seconds).
+WIFI_GONE_AFTER = 60
+# While it is, its state is read over Bluetooth this often, and dropped after this long without contact.
+RESERVE_READ_INTERVAL = 300
+RESERVE_FORGET_AFTER = 900
+
+
 class TuyaLocalDevice(object):
     def __init__(
         self,
@@ -99,6 +106,11 @@ class TuyaLocalDevice(object):
         self._api_standby = None
         self._new_reserve = None
         self._api_working_protocol_failures = 0
+        self._silent_since = None
+        self._reserve_state = {}
+        self._reserve_at = 0
+        self._reserve_tried = 0
+        self._reserve_lock = asyncio.Lock()
         self.dev_cid = dev_cid
         try:
             if dev_cid:
@@ -236,6 +248,24 @@ class TuyaLocalDevice(object):
         return bool(updated) and time() - updated < self._CACHE_TIMEOUT * 4
 
     @property
+    def _has_wifi_state(self):
+        """Whether the state came from the device's own connection, not from the reserve."""
+        own = {**self._cached_state, **self._get_pending_properties()}
+        return len(own) > 1 or own.get("updated_at", 0) > 0
+
+    @property
+    def _wifi_gone(self):
+        """Whether the receive loop has found no answer for long enough to stop waiting for it."""
+        return (
+            self._silent_since is not None
+            and time() - self._silent_since >= WIFI_GONE_AFTER
+        )
+
+    def _heard_on_wifi(self):
+        self._silent_since = None
+        self._reserve_state = {}
+
+    @property
     def _address_taken(self):
         """Whether another device now answers at the address saved for this one."""
         address = getattr(self._api, "address", None)
@@ -324,6 +354,7 @@ class TuyaLocalDevice(object):
                     full_poll = poll.pop("full_poll", False)
                     self._cached_state = self._cached_state | poll
                     self._cached_state["updated_at"] = time()
+                    self._heard_on_wifi()
                     self._remove_properties_from_pending_updates(poll)
 
                     for entity in self._children:
@@ -363,7 +394,7 @@ class TuyaLocalDevice(object):
 
     @property
     def should_poll(self):
-        return self._poll_only or self._temporary_poll or not self.has_returned_state
+        return self._poll_only or self._temporary_poll or not self._has_wifi_state
 
     def pause(self):
         self._temporary_poll = True
@@ -390,8 +421,10 @@ class TuyaLocalDevice(object):
 
         last_heartbeat = self._cached_state.get("updated_at", 0)
         while self._running:
+            await self._keep_up_over_reserve()
             if self._address_taken:
                 # Polling here only takes connection slots from the device that moved in.
+                self._silent_since = self._silent_since or time()
                 await asyncio.sleep(5)
                 continue
             error_count = self._api_working_protocol_failures
@@ -507,7 +540,7 @@ class TuyaLocalDevice(object):
             finally:
                 if locked:
                     self._api_lock.release()
-            if not self.has_returned_state:
+            if not self._has_wifi_state:
                 force_backoff = True
             await asyncio.sleep(5 if force_backoff else 0.1)
 
@@ -613,6 +646,7 @@ class TuyaLocalDevice(object):
             if "Err" not in new_state:
                 self._cached_state = self._cached_state | new_state.get("dps", {})
                 self._cached_state["updated_at"] = time()
+                self._heard_on_wifi()
                 for entity in self._children:
                     for dp in entity._config.dps():
                         # Clear non-persistant dps that were not in the poll
@@ -698,8 +732,17 @@ class TuyaLocalDevice(object):
             log_json(pending_properties),
         )
 
+        if not pending_properties:
+            # Another command sent at the same moment already took it along.
+            return
+
         error_message = "Failed to update device state."
-        if self._address_taken:
+        reserve_first = (
+            self._wifi_gone
+            and self._api_standby is not None
+            and self._api_standby.in_range
+        )
+        if self._address_taken or reserve_first:
             result = _UNREACHABLE
             # Left pending, the command would go out later, along with the next one.
             self._reset_cached_state()
@@ -760,50 +803,70 @@ class TuyaLocalDevice(object):
     async def _send_over_reserve(self, properties):
         """Deliver a command over Bluetooth, then let go of the radio.
 
-        Bluetooth is only for a command sent while Wi-Fi is down. A session
-        left open keeps reconnecting on the 2.4 GHz band the Wi-Fi link needs.
+        Bluetooth is only for a device Wi-Fi does not reach. A session left
+        open keeps reconnecting on the 2.4 GHz band the Wi-Fi link needs.
         """
         reserve = self._api_standby
         _LOGGER.warning(
             "%s is offline on Wi-Fi; sending the command over Bluetooth", self.name
         )
-        try:
-            await self._hass.async_add_executor_job(
-                lambda: reserve.set_multiple_values(properties, nowait=True)
-            )
-        except Exception as e:
-            _LOGGER.error(
-                "%s did not answer over Bluetooth either: %s %s",
-                self.name,
-                type(e).__name__,
-                e,
-            )
-            return False
-        finally:
-            await self._release_reserve()
+        async with self._reserve_lock:
+            try:
+                answer = await self._hass.async_add_executor_job(
+                    lambda: reserve.set_multiple_values(properties, nowait=True)
+                )
+            except Exception as e:
+                _LOGGER.error(
+                    "%s did not answer over Bluetooth either: %s %s",
+                    self.name,
+                    type(e).__name__,
+                    e,
+                )
+                return False
+            finally:
+                await self._release_reserve()
 
         self._mark_sent(properties)
-        self._cached_state = self._cached_state | properties
-        self._cached_state["updated_at"] = time()
-        for entity in self._children:
-            entity.schedule_update_ha_state()
+        known = answer.get("dps") if isinstance(answer, dict) else None
+        self._remember_from_reserve({**(known or {}), **properties})
         return True
 
+    def _remember_from_reserve(self, dps):
+        """Keep what Bluetooth said apart, so a failed Wi-Fi poll does not erase it."""
+        self._reserve_at = self._reserve_tried = time()
+        self._reserve_state = self._reserve_state | dps
+        for entity in self._children:
+            entity.schedule_update_ha_state()
+
+    async def _keep_up_over_reserve(self):
+        """While Wi-Fi is gone, read the state over Bluetooth now and then."""
+        if not self._wifi_gone or self._api_standby is None:
+            return
+        now = time()
+        if self._reserve_state and now - self._reserve_at > RESERVE_FORGET_AFTER:
+            self._reserve_state = {}
+            for entity in self._children:
+                entity.schedule_update_ha_state()
+        if now - self._reserve_tried < RESERVE_READ_INTERVAL:
+            return
+        if self._api_standby.in_range:
+            self._reserve_tried = now
+            await self.async_refresh_over_reserve()
+
     async def async_refresh_over_reserve(self):
-        """Read the state over Bluetooth once, for a device being added."""
+        """Read the state over Bluetooth once, then let go of the radio."""
         if self._api_standby is None:
             return
         reserve = self._api_standby
-        try:
-            state = await self._hass.async_add_executor_job(reserve.status)
-        except Exception as e:
-            _LOGGER.debug("%s Bluetooth read failed: %s %s", self.name, type(e), e)
-            return
-        finally:
-            await self._release_reserve()
-        if state and state.get("dps"):
-            self._cached_state = self._cached_state | state["dps"]
-            self._cached_state["updated_at"] = time()
+        async with self._reserve_lock:
+            try:
+                state = await self._hass.async_add_executor_job(reserve.status)
+            except Exception as e:
+                _LOGGER.debug("%s Bluetooth read failed: %s %s", self.name, type(e), e)
+                return
+            finally:
+                await self._release_reserve()
+        self._remember_from_reserve((state or {}).get("dps") or {})
 
     async def _release_reserve(self):
         try:
@@ -848,6 +911,7 @@ class TuyaLocalDevice(object):
                             # to a status query. Treat as reachable with no
                             # data so commands can still be sent.
                             self._cached_state["updated_at"] = time()
+                            self._heard_on_wifi()
                             retval = None
                         else:
                             raise AttributeError(retval["Error"])
@@ -869,6 +933,7 @@ class TuyaLocalDevice(object):
                     await asyncio.sleep(min(i + 1, 2))
                 if i + 1 == connections:
                     self._reset_cached_state()
+                    self._silent_since = self._silent_since or time()
                     self._api_working_protocol_failures += 1
                     if (
                         self._api_working_protocol_failures
@@ -909,8 +974,11 @@ class TuyaLocalDevice(object):
             api.set_socketPersistent(persist)
 
     def _get_cached_state(self):
-        cached_state = self._cached_state.copy()
-        return {**cached_state, **self._get_pending_properties()}
+        return {
+            **self._reserve_state,
+            **self._cached_state,
+            **self._get_pending_properties(),
+        }
 
     def _get_pending_properties(self):
         return {key: prop["value"] for key, prop in self._get_pending_updates().items()}

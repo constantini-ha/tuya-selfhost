@@ -375,6 +375,11 @@ contradicts your instinct, trust the note.
   quiet must answer a read first, under `_api_lock`; and while another working
   device holds its address (`_address_taken`) it is neither polled nor commanded
   there, the command goes straight to Bluetooth.
+- **Home Assistant skips unavailable entities in silence**, so an automation over a dead
+  device ended as "Done", for any integration. `_watch_offline` listens to the
+  `call_service` events of the run (same context) and names them. Steps written by the
+  panel carry `continue_on_error`, so one silent device does not hold back the rest; their
+  errors are read from the trace per step, the last try counting.
 - **Home Assistant records errors in English only** and drops the final period, so
   `notices.py` translates `not_answering` before it goes to the phones.
 - The dev `.venv` runs the config-flow tests since 26/12/2026 (Bluetooth, USB and
@@ -637,6 +642,29 @@ contradicts your instinct, trust the note.
   Wi-Fi. There is no `_switch_transport` any more: `_api` is always the
   configured transport and the reserve is called directly, so the receive loop
   never finds itself on the other one mid-poll.
+- **No Bluetooth command had ever worked before 2026.12.3**, and none had been tried on
+  real hardware. The vendored `tuya_ble.py` picked the format before connecting, when the
+  protocol version is still the default 2, and raised every time; an answer that never came
+  was ignored; a mode went as text. Proven on 26/12/2026 against a real `wifi_m602` switch,
+  with `device.py`, the transport and the radio together and a Wi-Fi address where nobody
+  answers: the change showed in Home Assistant at once. The three modules that connected
+  speak protocol 3.3; the version 4 layout comes from Tuya's own source
+  (TuyaOpen v1.5.0, `ble_dp.c`) and has not met a real device.
+- **A confirmation is not proof.** The module confirms even a datapoint that does not exist,
+  so a mode is refused (`_for_radio`) until its number is known. The names of each mode, and
+  which datapoints are raw or bitmap, come from the account once per device
+  (`Radios.async_learn_types`) and stay in the `ble_radios` store.
+- **A module that is online does not report its state over Bluetooth**: it confirms the
+  request and sends nothing. Whether one off Wi-Fi does is not verified yet, so an empty
+  read keeps what the last command said.
+- **Order**: Wi-Fi first; once the receive loop has had no answer for 60 s and the radio is
+  heard, Bluetooth goes first and is the only try, so a pulse never goes out twice. What
+  Bluetooth says lives in `_reserve_state`, apart from `_cached_state`, or the next failed
+  poll would erase it and `is_responding` would lie. The state is read every 5 minutes while
+  Wi-Fi is gone and forgotten after 15 without contact; Wi-Fi answering clears it.
+- A command given up is cancelled (`_run`) and never sent again from inside the library.
+- To test without Home Assistant, the host can use the same adapter with `bleak` from the
+  dev `.venv`; pick a setting nobody sees, such as the state after a power cut.
 - **An entity whose device has a reserve stays available with Wi-Fi down**
   (`has_reserve`, state unknown). Home Assistant drops service calls to
   unavailable entities, so the command would never reach the reserve. For the

@@ -2,15 +2,18 @@
 
 Nothing is set up by hand and no config entry is rewritten (that would reload the
 device mid-command). What was learned lives in a store: which radio belongs to
-which device, and the uuid each radio broadcast, which a faint radio may only
-get through once.
+which device, the uuid each radio broadcast, which a faint radio may only get
+through once, and what the account says each datapoint takes, since a mode goes
+over Bluetooth as a number.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import timedelta
+from typing import Any
 
 from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant, callback
@@ -35,6 +38,22 @@ def radio_address(mac: str) -> str:
     return ":".join(digits[i : i + 2] for i in range(0, 12, 2))
 
 
+def datapoint_types(model: list[dict[str, Any]]) -> dict[str, Any]:
+    """Only what cannot be told from the value: the names of a mode, raw bytes, bitmaps."""
+    types: dict[str, Any] = {}
+    for entry in model:
+        kind = str(entry.get("type") or "").lower()
+        if kind in ("raw", "bitmap"):
+            types[str(entry["id"])] = kind
+        elif kind == "enum":
+            about = entry.get("format")
+            about = json.loads(about) if isinstance(about, str) else about
+            names = (about or {}).get("range")
+            if names:
+                types[str(entry["id"])] = list(names)
+    return types
+
+
 class Radios:
     """The radios of the configured devices, learned from ARP and from the air."""
 
@@ -42,6 +61,8 @@ class Radios:
         self.hass = hass
         self.reserves: dict[str, str] = {}
         self.uuids: dict[str, str] = {}
+        self.types: dict[str, dict[str, Any]] = {}
+        self._asked: set[str] = set()
         # Radios ARP says a device should have, not heard yet; kept when ARP forgets them.
         self.expected: dict[str, str] = {}
         self.manual: set[str] = set()
@@ -53,10 +74,15 @@ class Radios:
         stored = await self._store.async_load() or {}
         self.reserves = dict(stored.get("reserves") or {})
         self.uuids = dict(stored.get("uuids") or {})
+        self.types = dict(stored.get("types") or {})
         self._unsubs.append(
             async_track_time_interval(self.hass, self._refresh_later, REFRESH)
         )
         await self.async_refresh()
+        # The account takes about a second per device; startup does not wait for it.
+        self.hass.async_create_background_task(
+            self.async_learn_types(), f"{DOMAIN} Bluetooth datapoint types"
+        )
 
     @callback
     def async_stop(self) -> None:
@@ -68,8 +94,40 @@ class Radios:
     @callback
     def _refresh_later(self, _now=None) -> None:
         self.hass.async_create_background_task(
-            self.async_refresh(), f"{DOMAIN} Bluetooth radios"
+            self._refresh_and_learn(), f"{DOMAIN} Bluetooth radios"
         )
+
+    async def _refresh_and_learn(self) -> None:
+        await self.async_refresh()
+        await self.async_learn_types()
+
+    async def async_learn_types(self) -> None:
+        """Ask the account once per device with a radio what its datapoints take."""
+        if not (self.hass.data.get(DOMAIN) or {}).get("auth_cache"):
+            return
+        from ..cloud import Cloud
+
+        for entry in self.hass.config_entries.async_entries(DOMAIN):
+            config = {**entry.data, **entry.options}
+            device_id = config.get(CONF_DEVICE_ID)
+            if (
+                not device_id
+                or device_id in self.types
+                or device_id in self._asked
+                or config.get(CONF_DEVICE_CID)
+                or not (config.get(CONF_BLE) or device_id in self.reserves)
+            ):
+                continue
+            self._asked.add(device_id)
+            try:
+                model = await Cloud(self.hass).async_get_datamodel(device_id)
+                self.types[device_id] = datapoint_types(model)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug(
+                    "Datapoint types of %s not learned: %s", entry.title, type(err)
+                )
+                continue
+            self._save()
 
     async def async_refresh(self) -> None:
         arp = await self.hass.async_add_executor_job(arp_table)
@@ -158,7 +216,12 @@ class Radios:
     @callback
     def _save(self) -> None:
         self._store.async_delay_save(
-            lambda: {"reserves": self.reserves, "uuids": self.uuids}, SAVE_DELAY
+            lambda: {
+                "reserves": self.reserves,
+                "uuids": self.uuids,
+                "types": self.types,
+            },
+            SAVE_DELAY,
         )
 
 
@@ -187,6 +250,12 @@ def reserve_address(hass: HomeAssistant, device_id: str) -> str | None:
 def known_uuid(hass: HomeAssistant, address: str) -> str | None:
     radios = hass.data.get(DATA)
     return radios.uuids.get(address.upper()) if radios else None
+
+
+def known_types(hass: HomeAssistant, device_id: str) -> dict[str, Any] | None:
+    """What the device's datapoints take; None while the account has not told."""
+    radios = hass.data.get(DATA)
+    return radios.types.get(device_id) if radios else None
 
 
 def remember_uuid(hass: HomeAssistant, address: str, uuid: str | None) -> None:
