@@ -97,6 +97,13 @@
                 "manual": "Forneça manualmente informações de conexão do dispositivo.",
                 "cloud_fresh_login": "Configuração do dispositivo assistido pela nuvem SmartLife com novo login."
             }
+        },
+        "link": {
+            "options": {
+                "auto": "Wi-Fi, depois Bluetooth",
+                "wifi": "Só Wi-Fi",
+                "ble": "Só Bluetooth (Wi-Fi cortado)"
+            }
         }
     },
     "options": {
@@ -109,12 +116,14 @@
                     "local_key": "Chave Local",
                     "protocol_version": "Versão do protocolo (tente auto se não souber)",
                     "poll_only": "Pesquisar (tente isto se o seu dispositivo não funcionar totalmente)",
-                    "ble": "Endereço Bluetooth (usado quando o Wi-Fi parar de responder)"
+                    "ble": "Endereço Bluetooth (usado quando o Wi-Fi parar de responder)",
+                    "link": "Comunicação"
                 }
             }
         },
         "error": {
-            "connection": "Não foi possível conectar ao seu dispositivo com esses detalhes. Pode ser um problema intermitente ou eles podem estar incorretos. Se você selecionou uma versão de protocolo específica, tente 'auto' em vez disso."
+            "connection": "Não foi possível conectar ao seu dispositivo com esses detalhes. Pode ser um problema intermitente ou eles podem estar incorretos. Se você selecionou uma versão de protocolo específica, tente 'auto' em vez disso.",
+            "no_radio": "O Home Assistant ainda não ouviu o Bluetooth deste aparelho. Mantenha o Wi-Fi ligado até ele ouvir."
         },
         "abort": {
             "not_supported": "Desculpe, não há suporte para este dispositivo."

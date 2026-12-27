@@ -1042,3 +1042,116 @@ async def test_wifi_back_takes_over_from_what_bluetooth_said(off_wifi):
     device._refresh_cached_state()
     assert device.get_property("3") is False
     assert device._reserve_state == {} and not device._wifi_gone
+
+
+async def _one_turn(device, mocker, turns=2):
+    """Let the receive loop go round a few times."""
+    left = [turns]
+
+    async def sleep(_seconds):
+        left[0] -= 1
+        if left[0] <= 0:
+            device._running = False
+
+    mocker.patch("custom_components.tuya_selfhost.device.asyncio.sleep", new=sleep)
+    device._running = True
+    return [poll async for poll in device.async_receive()]
+
+
+async def test_cutting_wifi_sends_every_command_over_bluetooth(off_wifi):
+    device, api, reserve = off_wifi
+    device._silent_since = None
+    device._cached_state = {"updated_at": time(), "1": True}
+    reserve.in_range = False
+    device.set_link("ble")
+    assert device.get_property("1") is True and not device.is_responding
+
+    await device.async_set_property("3", True)
+    reserve.set_multiple_values.assert_called_once_with({"3": True}, nowait=True)
+    api.set_multiple_values.assert_not_called()
+    api.status.assert_not_called()
+    assert device.get_property("3") is True
+
+
+async def test_with_wifi_cut_nothing_reaches_it(off_wifi, mocker):
+    device, api, reserve = off_wifi
+    device._cached_state = {"updated_at": time(), "1": True}
+    device._silent_since = None
+    loop = device.async_receive()
+    device._running = True
+    api.receive.return_value = {"dps": {"1": False}}
+    api.status.return_value = {"dps": {"1": False}}
+    await anext(loop)
+    api.reset_mock()
+
+    device.set_link("ble")
+    left = [3]
+
+    async def sleep(_seconds):
+        left[0] -= 1
+        device._running = left[0] > 0
+
+    mocker.patch("custom_components.tuya_selfhost.device.asyncio.sleep", new=sleep)
+    assert [poll async for poll in loop] == []
+    await device.async_refresh()
+    api.status.assert_not_called()
+    api.receive.assert_not_called()
+    # The open connection is closed when Wi-Fi is cut, not on every turn; the other is the loop ending.
+    assert api.set_socketPersistent.call_args_list == [mocker.call(False)] * 2
+    reserve.status.assert_called_once()
+
+
+async def test_a_wifi_answer_still_on_its_way_does_not_undo_a_command(off_wifi):
+    device, _, _ = off_wifi
+
+    async def answers():
+        device.set_link("ble")
+        await device.async_set_property("3", True)
+        yield {"3": False, "full_poll": True}
+
+    device.async_receive = answers
+    await device.receive_loop()
+    assert device.get_property("3") is True
+
+
+async def test_wifi_back_on_is_polled_again(off_wifi, mocker):
+    device, api, reserve = off_wifi
+    device.set_link("ble")
+    device.set_link("auto")
+    assert not device._wifi_gone
+    api.status.return_value = {"dps": {"3": False}}
+    polls = await _one_turn(device, mocker, turns=1)
+    assert polls[0] == {"3": False, "full_poll": True}
+    reserve.status.assert_not_called()
+
+
+async def test_wifi_only_never_uses_bluetooth(off_wifi):
+    from homeassistant.exceptions import HomeAssistantError
+
+    device, _, reserve = off_wifi
+    device.set_link("wifi")
+    assert not device.has_reserve
+    with pytest.raises(HomeAssistantError):
+        await device.async_set_property("3", True)
+    device._silent_since = time() - 61
+    await device._keep_up_over_reserve()
+    await device.async_refresh_over_reserve()
+    reserve.set_multiple_values.assert_not_called()
+    reserve.status.assert_not_called()
+
+
+async def test_what_bluetooth_said_is_forgotten_on_wifi_only_too(off_wifi):
+    device, _, _ = off_wifi
+    device._reserve_state = {"3": True}
+    device.set_link("wifi")
+    device._silent_since = time() - 61
+    device._reserve_at = time() - 901
+    await device._keep_up_over_reserve()
+    assert device.get_property("3") is None
+
+
+def test_a_sub_device_keeps_its_gateway(patched_hass, mock_api):
+    device = TuyaLocalDevice(
+        "Sensor", "gateway", "10.0.0.2", "key", 3.3, "child", patched_hass, link="ble"
+    )
+    assert device.link == "auto"

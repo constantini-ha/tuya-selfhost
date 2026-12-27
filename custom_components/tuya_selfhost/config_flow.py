@@ -3,7 +3,6 @@ import logging
 from collections import OrderedDict
 from typing import Any
 
-import tinytuya
 import voluptuous as vol
 from homeassistant.config_entries import (
     ConfigEntry,
@@ -32,6 +31,7 @@ from .const import (
     CONF_BLE,
     CONF_DEVICE_CID,
     CONF_DEVICE_ID,
+    CONF_LINK,
     CONF_LOCAL_KEY,
     CONF_MANUFACTURER,
     CONF_MODEL,
@@ -40,12 +40,16 @@ from .const import (
     CONF_TYPE,
     CONF_USER_CODE,
     DATA_STORE,
+    LINK_AUTO,
+    LINK_BLE,
+    LINKS,
 )
 from .device import TuyaLocalDevice
 from .helpers.config import get_device_id
 from .helpers import scanner
 from .helpers.device_config import get_config
 from .helpers.log import log_json
+from .link import can_choose_link, has_radio
 
 _LOGGER = logging.getLogger(__name__)
 TUYA_BLE_SERVICE = "0000a201-0000-1000-8000-00805f9b34fb"
@@ -716,9 +720,16 @@ class OptionsFlowHandler(OptionsFlow):
             proto = user_input.get(CONF_PROTOCOL_VERSION)
             if proto != "auto":
                 user_input[CONF_PROTOCOL_VERSION] = float(proto)
+            changed = {key for key in user_input if user_input[key] != config.get(key, "")}
             config = {**config, **user_input}
-            device = await async_test_connection(config, self.hass)
-            if device:
+            if config.get(CONF_LINK) == LINK_BLE:
+                # A test would go over the Wi-Fi being cut.
+                if has_radio(self.hass, config):
+                    return self.async_create_entry(title="", data=user_input)
+                errors[CONF_LINK] = "no_radio"
+            elif changed == {CONF_LINK} or await async_test_connection(
+                config, self.hass
+            ):
                 return self.async_create_entry(title="", data=user_input)
             else:
                 errors["base"] = "connection"
@@ -740,6 +751,16 @@ class OptionsFlowHandler(OptionsFlow):
                 CONF_BLE, default=config.get(CONF_BLE, "")
             ): str,
         }
+        if can_choose_link(self.hass, config):
+            schema[
+                vol.Required(CONF_LINK, default=config.get(CONF_LINK, LINK_AUTO))
+            ] = SelectSelector(
+                SelectSelectorConfig(
+                    options=list(LINKS),
+                    mode=SelectSelectorMode.DROPDOWN,
+                    translation_key="link",
+                )
+            )
         cfg = await self.hass.async_add_executor_job(
             get_config,
             config[CONF_TYPE],

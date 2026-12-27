@@ -97,6 +97,13 @@
                 "manual": "Manually provide device connection information.",
                 "cloud_fresh_login": "SmartLife cloud-assisted device setup with fresh login."
             }
+        },
+        "link": {
+            "options": {
+                "auto": "Wi-Fi, then Bluetooth",
+                "wifi": "Wi-Fi only",
+                "ble": "Bluetooth only (Wi-Fi cut)"
+            }
         }
     },
     "options": {
@@ -109,12 +116,14 @@
                     "local_key": "Local key",
                     "protocol_version": "Protocol version (try auto if not known)",
                     "poll_only": "Poll only (try this if your device does not work fully)",
-                    "ble": "Bluetooth address (used when Wi-Fi stops answering)"
+                    "ble": "Bluetooth address (used when Wi-Fi stops answering)",
+                    "link": "How to reach it"
                 }
             }
         },
         "error": {
-            "connection": "Unable to connect to your device with those details. It could be an intermittent issue, or they may be incorrect. If you selected a specific protocol version, try 'auto' instead."
+            "connection": "Unable to connect to your device with those details. It could be an intermittent issue, or they may be incorrect. If you selected a specific protocol version, try 'auto' instead.",
+            "no_radio": "No Bluetooth is known for this device yet. Keep Wi-Fi on until Home Assistant hears it."
         },
         "abort": {
             "not_supported": "Sorry, there is no support for this device."

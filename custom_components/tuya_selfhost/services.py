@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from functools import partial
+from typing import Any
 
 import voluptuous as vol
 from homeassistant.components import infrared
@@ -20,10 +21,18 @@ from homeassistant.helpers import service
 from .ble.discovery import uuid_from_advertisement
 from .ble.reserve import DATA as RADIOS
 from .ble.reserve import radio_address
-from .const import CONF_BLE, CONF_DEVICE_CID, CONF_DEVICE_ID, DOMAIN
+from .const import (
+    CONF_BLE,
+    CONF_DEVICE_CID,
+    CONF_DEVICE_ID,
+    CONF_LINK,
+    DOMAIN,
+    LINK_AUTO,
+)
 from .device import get_device_id
 from .helpers.arp import arp_table
 from .infrared import TuyaRemoteCommand
+from .link import can_choose_link
 from .remote import FLAG_SAVE_DELAY, TuyaLocalRemote
 from .remote_keys import (
     OBJECT_ID_PREFIX,
@@ -219,6 +228,7 @@ async def async_handle_network_report(hass: HomeAssistant, call: ServiceCall):
         device = runtime.get("device")
         devices.append(
             {
+                "entry_id": entry.entry_id,
                 "name": entry.title,
                 "host": host,
                 "mac": mac,
@@ -227,11 +237,23 @@ async def async_handle_network_report(hass: HomeAssistant, call: ServiceCall):
                 "block_recommended": role == "device",
                 "note": note,
                 "local": bool(device and device.is_responding),
+                "link": config.get(CONF_LINK, LINK_AUTO)
+                if can_choose_link(hass, config)
+                else None,
             }
         )
 
     devices.sort(key=_host_sort_key)
     return {"devices": devices, "bluetooth": _bluetooth_report(hass, entries, arp)}
+
+
+def _owner(entry) -> dict:
+    """Whose radio it is and whether it may be used; empty for one not set up here."""
+    return {
+        "entry_id": entry.entry_id if entry else None,
+        "name": entry.title if entry else None,
+        "link": entry.options.get(CONF_LINK, LINK_AUTO) if entry else None,
+    }
 
 
 def _bluetooth_report(hass: HomeAssistant, entries, arp: dict) -> dict:
@@ -251,9 +273,9 @@ def _bluetooth_report(hass: HomeAssistant, entries, arp: dict) -> dict:
     learned = hass.data.get(RADIOS)
     learned_reserves = learned.reserves if learned else {}
     uuids = learned.uuids if learned else {}
-    owners: dict[str, tuple[str, bool]] = {}
+    owners: dict[str, tuple[Any, bool]] = {}
     # Wi-Fi devices whose radio address is not known yet still get a row.
-    unplaced: list[str] = []
+    unplaced: list = []
     for entry in entries:
         config = {**entry.data, **entry.options}
         if config.get(CONF_DEVICE_CID) or not config.get(CONF_HOST):
@@ -264,12 +286,12 @@ def _bluetooth_report(hass: HomeAssistant, entries, arp: dict) -> dict:
             or ""
         ).upper()
         if reserve:
-            owners[reserve] = (entry.title, True)
+            owners[reserve] = (entry, True)
         mac = arp.get(config.get(CONF_HOST) or "")
         if mac:
-            owners.setdefault(radio_address(mac), (entry.title, False))
+            owners.setdefault(radio_address(mac), (entry, False))
         elif not reserve:
-            unplaced.append(entry.title)
+            unplaced.append(entry)
 
     radios = []
     seen = set()
@@ -282,12 +304,12 @@ def _bluetooth_report(hass: HomeAssistant, entries, arp: dict) -> dict:
         )
         if address not in owners and not tuya:
             continue
-        name, reserve = owners.get(address, (None, False))
+        entry, reserve = owners.get(address, (None, False))
         seen.add(address)
         radios.append(
             {
                 "address": address,
-                "name": name,
+                **_owner(entry),
                 "advertised": info.name if info.name != info.address else None,
                 "rssi": info.rssi,
                 "in_range": True,
@@ -297,15 +319,15 @@ def _bluetooth_report(hass: HomeAssistant, entries, arp: dict) -> dict:
             }
         )
     # Not heard now: a reserve is out of reach, any other device was never heard.
-    named = {radio["name"] for radio in radios}
-    for address, (name, reserve) in owners.items():
-        if address in seen or (not reserve and name in named):
+    named = {radio["entry_id"] for radio in radios}
+    for address, (entry, reserve) in owners.items():
+        if address in seen or (not reserve and entry.entry_id in named):
             continue
-        named.add(name)
+        named.add(entry.entry_id)
         radios.append(
             {
                 "address": address,
-                "name": name,
+                **_owner(entry),
                 "advertised": None,
                 "rssi": None,
                 "in_range": False,
@@ -313,11 +335,11 @@ def _bluetooth_report(hass: HomeAssistant, entries, arp: dict) -> dict:
                 "ready": address in uuids,
             }
         )
-    for name in unplaced:
+    for entry in unplaced:
         radios.append(
             {
                 "address": None,
-                "name": name,
+                **_owner(entry),
                 "advertised": None,
                 "rssi": None,
                 "in_range": False,

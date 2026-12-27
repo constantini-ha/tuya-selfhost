@@ -132,6 +132,7 @@ async def test_async_setup_entry_cleans_up_failed_device(hass, mocker, refresh_e
     if refresh_error is None:
         mock_device.async_refresh = mocker.AsyncMock()
         mock_device.has_returned_state = False
+        mock_device.has_reserve = False
     else:
         mock_device.async_refresh = mocker.AsyncMock(side_effect=refresh_error)
 
@@ -144,6 +145,9 @@ async def test_async_setup_entry_cleans_up_failed_device(hass, mocker, refresh_e
         }
         return mock_device
 
+    # The panel needs a web server, which this test does not start.
+    mocker.patch("custom_components.tuya_selfhost.async_setup_remote_card")
+    mocker.patch("custom_components.tuya_selfhost.async_start_radios")
     mocker.patch(
         "custom_components.tuya_selfhost.setup_device", side_effect=fake_setup_device
     )
@@ -869,6 +873,7 @@ async def test_options_flow_modifies_config(hass, bypass_setup, mocker):
     expected = {
         CONF_HOST: "new_hostname",
         CONF_LOCAL_KEY: "new_key",
+        "ble": "",
         CONF_POLL_ONLY: False,
         CONF_PROTOCOL_VERSION: 3.3,
     }
@@ -1774,3 +1779,45 @@ async def test_flow_integration_discovery_aborts_if_configured(hass):
     )
     assert result["type"] == "abort"
     assert result["reason"] == "already_configured"
+
+
+@pytest.mark.parametrize(
+    ("options", "radios", "submitted", "tested", "error"),
+    [
+        ({}, {"deviceid": "AA:00:00:00:00:02"}, {"link": "ble"}, False, None),
+        ({}, {}, {"link": "ble"}, False, {"link": "no_radio"}),
+        ({}, {}, {"link": "wifi"}, False, None),
+        ({}, {}, {"link": "wifi", CONF_HOST: "10.0.0.9"}, True, None),
+    ],
+)
+async def test_options_flow_link(hass, mocker, options, radios, submitted, tested, error):
+    test = mocker.patch(
+        "custom_components.tuya_selfhost.config_flow.async_test_connection",
+        return_value=mocker.MagicMock(),
+    )
+    hass.data["tuya_selfhost_radios"] = mocker.MagicMock(reserves=radios)
+    current = {
+        CONF_HOST: "10.0.0.2",
+        CONF_LOCAL_KEY: TESTKEY,
+        CONF_POLL_ONLY: False,
+        CONF_PROTOCOL_VERSION: 3.3,
+    }
+    config_entry = MockConfigEntry(
+        domain=DOMAIN,
+        version=13,
+        unique_id="uniqueid",
+        data={**current, CONF_DEVICE_ID: "deviceid", CONF_TYPE: "kogan_kahtp_heater"},
+        options=options,
+    )
+    config_entry.add_to_hass(hass)
+    form = await hass.config_entries.options.async_init(config_entry.entry_id)
+    assert "link" in form["data_schema"].schema
+    result = await hass.config_entries.options.async_configure(
+        form["flow_id"],
+        user_input={**current, CONF_PROTOCOL_VERSION: "3.3", **submitted},
+    )
+    assert test.called is tested
+    if error:
+        assert result["errors"] == error
+    else:
+        assert result["data"]["link"] == submitted["link"]

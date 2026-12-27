@@ -50,11 +50,13 @@ from homeassistant.helpers.event import async_track_time_interval
 from ..const import (
     CONF_DEVICE_CID,
     CONF_DEVICE_ID,
+    CONF_LINK,
     CONF_LOCAL_KEY,
     CONF_PROTOCOL_VERSION,
     CONF_TYPE,
     DATA_DISCOVERY,
     DOMAIN,
+    LINK_BLE,
 )
 from . import scanner
 from .config import get_device_id
@@ -157,7 +159,7 @@ class TuyaLANRediscovery:
         domain_data = self._hass.data.get(DOMAIN, {})
         for entry in self._hass.config_entries.async_entries(DOMAIN):
             device_id = entry.data.get(CONF_DEVICE_ID)
-            if not device_id:
+            if not device_id or entry.options.get(CONF_LINK) == LINK_BLE:
                 continue
             bucket = domain_data.get(get_device_id(entry.data))
             device = bucket.get("device") if bucket else None

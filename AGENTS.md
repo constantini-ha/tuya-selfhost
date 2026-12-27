@@ -685,6 +685,15 @@ contradicts your instinct, trust the note.
   reshuffle the pump and the guard house lamp had learned the radios of the switches that
   took their old addresses. Since 2026.12.4 only a responding device is paired, and a
   learned radio that disagrees is dropped and learned again.
+- **The owner picks how a device is reached** (`link` in the entry options, from 2026.12.5):
+  `auto` (Wi-Fi, then Bluetooth), `wifi` or `ble`, in the panel's Wi-Fi tab, in the device's
+  settings and in the options form. It is applied to the running device (`set_link`, called by
+  `async_update_entry` when nothing else changed), so entities never go unavailable for it.
+  With `ble` nothing may touch Wi-Fi: the receive loop closes the socket, `async_refresh` and
+  the LAN sweep skip the device, the options form saves without a test, and an answer already
+  on its way is dropped. `is_responding` is false then; use `link` before calling it silent.
+  `ble` is refused while no radio is known, because the radio is only learned through a
+  working Wi-Fi. Sub-devices and their gateway have no choice (`can_choose_link`).
 - **The reserve is automatic** (`ble/reserve.py`, from 2026.11.73). Every 10 minutes ARP
   says which radio each Wi-Fi device should have (MAC plus one); one Bluetooth callback on
   service data `a201` adopts it the moment it is heard, attaches it to the running device

@@ -122,7 +122,9 @@ que se envió. Receta completa en
 
 El engranaje de arriba tiene la pestaña **Red**, con una subpestaña por radio.
 **Wi-Fi** lista cada dispositivo con su dirección y MAC, listo para bloquear en
-el router. **Bluetooth** muestra las radios Tuya que Home Assistant oye ahora,
+el router. En cada uno eliges por dónde le habla Home Assistant: Wi-Fi con el
+Bluetooth de reserva, solo Wi-Fi, o solo Bluetooth, que corta el Wi-Fi de ese
+dispositivo. **Bluetooth** muestra las radios Tuya que Home Assistant oye ahora,
 con su señal — el dispositivo Wi-Fi que también tiene Bluetooth aparece ahí,
 porque esa es su reserva cuando el Wi-Fi se cae. **Zigbee** empareja y lista lo
 que cuelga de la red Zigbee del propio Home Assistant: el dispositivo que aún se

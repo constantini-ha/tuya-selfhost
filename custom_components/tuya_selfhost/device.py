@@ -24,12 +24,16 @@ from .const import (
     API_PROTOCOL_VERSIONS,
     CONF_DEVICE_CID,
     CONF_DEVICE_ID,
+    CONF_LINK,
     CONF_LOCAL_KEY,
     CONF_MANUFACTURER,
     CONF_MODEL,
     CONF_POLL_ONLY,
     CONF_PROTOCOL_VERSION,
     DOMAIN,
+    LINK_AUTO,
+    LINK_BLE,
+    LINK_WIFI,
 )
 from .ble.reserve import reserve_address
 from .helpers.config import get_device_id
@@ -76,6 +80,7 @@ class TuyaLocalDevice(object):
         manufacturer=None,
         model=None,
         ble=None,
+        link=LINK_AUTO,
     ):
         """
         Represents a Tuya-based device.
@@ -91,6 +96,8 @@ class TuyaLocalDevice(object):
             poll_only (bool): True if the device should be polled only.
             manufacturer (str | None): The device manufacturer, if known.
             model (str | None): The device model, if known.
+            ble (str | None): The Bluetooth address, if typed by hand.
+            link (str): Whether Wi-Fi, Bluetooth or both may be used.
         """
         self._name = name
         self._manufacturer = manufacturer
@@ -105,6 +112,7 @@ class TuyaLocalDevice(object):
         self._api_protocol_working = False
         self._api_standby = None
         self._new_reserve = None
+        self._link = link if address and not dev_cid else LINK_AUTO
         self._api_working_protocol_failures = 0
         self._silent_since = None
         self._reserve_state = {}
@@ -229,7 +237,32 @@ class TuyaLocalDevice(object):
     @property
     def has_reserve(self):
         """Whether a command can still go out over Bluetooth with Wi-Fi down."""
-        return self._api_standby is not None
+        return self._reserve is not None
+
+    @property
+    def _reserve(self):
+        return None if self._link == LINK_WIFI else self._api_standby
+
+    @property
+    def link(self):
+        """How this device may be reached: Wi-Fi, Bluetooth, or one after the other."""
+        return self._link
+
+    @callback
+    def set_link(self, link: str) -> None:
+        """Change it on the running device; the receive loop closes or reopens Wi-Fi."""
+        if link == self._link:
+            return
+        _LOGGER.info("%s: link changed from %s to %s", self.name, self._link, link)
+        self._link = link
+        self._silent_since = None
+        if link == LINK_BLE:
+            known = {k: v for k, v in self._cached_state.items() if k != "updated_at"}
+            self._remember_from_reserve(known)
+            self._reserve_tried = 0
+            return
+        for entity in self._children:
+            entity.schedule_update_ha_state()
 
     def attach_reserve(self, address: str) -> None:
         """Take a radio heard nearby as the way in when Wi-Fi fails."""
@@ -259,8 +292,8 @@ class TuyaLocalDevice(object):
 
     @property
     def _wifi_gone(self):
-        """Whether the receive loop has found no answer for long enough to stop waiting for it."""
-        return (
+        """Whether Wi-Fi is cut, or has been silent for long enough to stop waiting for it."""
+        return self._link == LINK_BLE or (
             self._silent_since is not None
             and time() - self._silent_since >= WIFI_GONE_AFTER
         )
@@ -349,6 +382,9 @@ class TuyaLocalDevice(object):
         """Coroutine wrapper for async_receive generator."""
         try:
             async for poll in self.async_receive():
+                if self._link == LINK_BLE:
+                    # Asked before Wi-Fi was cut: older than what was sent since.
+                    continue
                 if isinstance(poll, dict):
                     _LOGGER.debug(
                         "%s received %s",
@@ -426,6 +462,12 @@ class TuyaLocalDevice(object):
         last_heartbeat = self._cached_state.get("updated_at", 0)
         while self._running:
             await self._keep_up_over_reserve()
+            if self._link == LINK_BLE:
+                if persist:
+                    persist = False
+                    self._api.set_socketPersistent(False)
+                await asyncio.sleep(1)
+                continue
             if self._address_taken:
                 # Polling here only takes connection slots from the device that moved in.
                 self._silent_since = self._silent_since or time()
@@ -614,7 +656,7 @@ class TuyaLocalDevice(object):
 
     async def async_refresh(self):
         _LOGGER.debug("Refreshing device state for %s", self.name)
-        if not self._running:
+        if not self._running and self._link != LINK_BLE:
             await self._retry_on_failed_connection(
                 lambda: self._refresh_cached_state(),
                 f"Failed to refresh device state for {self.name}.",
@@ -742,11 +784,9 @@ class TuyaLocalDevice(object):
 
         error_message = "Failed to update device state."
         reserve_first = (
-            self._wifi_gone
-            and self._api_standby is not None
-            and self._api_standby.in_range
+            self._wifi_gone and self._reserve is not None and self._reserve.in_range
         )
-        if self._address_taken or reserve_first:
+        if self._link == LINK_BLE or self._address_taken or reserve_first:
             result = _UNREACHABLE
             # Left pending, the command would go out later, along with the next one.
             self._reset_cached_state()
@@ -767,7 +807,7 @@ class TuyaLocalDevice(object):
                 )
         if result is not _UNREACHABLE:
             return
-        if self._api_standby is not None and await self._send_over_reserve(
+        if self._reserve is not None and await self._send_over_reserve(
             pending_properties
         ):
             return
@@ -810,9 +850,11 @@ class TuyaLocalDevice(object):
         Bluetooth is only for a device Wi-Fi does not reach. A session left
         open keeps reconnecting on the 2.4 GHz band the Wi-Fi link needs.
         """
-        reserve = self._api_standby
-        _LOGGER.warning(
-            "%s is offline on Wi-Fi; sending the command over Bluetooth", self.name
+        reserve = self._reserve
+        _LOGGER.log(
+            logging.DEBUG if self._link == LINK_BLE else logging.WARNING,
+            "%s is offline on Wi-Fi; sending the command over Bluetooth",
+            self.name,
         )
         async with self._reserve_lock:
             try:
@@ -821,14 +863,14 @@ class TuyaLocalDevice(object):
                 )
             except Exception as e:
                 _LOGGER.error(
-                    "%s did not answer over Bluetooth either: %s %s",
+                    "%s did not answer over Bluetooth: %s %s",
                     self.name,
                     type(e).__name__,
                     e,
                 )
                 return False
             finally:
-                await self._release_reserve()
+                await self._release_reserve(reserve)
 
         self._mark_sent(properties)
         known = answer.get("dps") if isinstance(answer, dict) else None
@@ -839,29 +881,33 @@ class TuyaLocalDevice(object):
         """Keep what Bluetooth said apart, so a failed Wi-Fi poll does not erase it."""
         self._reserve_at = self._reserve_tried = time()
         self._reserve_state = self._reserve_state | dps
+        if self._link == LINK_BLE:
+            # No Wi-Fi poll will come to replace a value that was only anticipated.
+            self._cached_state = {"updated_at": 0}
         for entity in self._children:
             entity.schedule_update_ha_state()
 
     async def _keep_up_over_reserve(self):
         """While Wi-Fi is gone, read the state over Bluetooth now and then."""
-        if not self._wifi_gone or self._api_standby is None:
+        if not self._wifi_gone:
             return
         now = time()
         if self._reserve_state and now - self._reserve_at > RESERVE_FORGET_AFTER:
             self._reserve_state = {}
             for entity in self._children:
                 entity.schedule_update_ha_state()
-        if now - self._reserve_tried < RESERVE_READ_INTERVAL:
+        reserve = self._reserve
+        if reserve is None or now - self._reserve_tried < RESERVE_READ_INTERVAL:
             return
-        if self._api_standby.in_range:
+        if reserve.in_range:
             self._reserve_tried = now
             await self.async_refresh_over_reserve()
 
     async def async_refresh_over_reserve(self):
         """Read the state over Bluetooth once, then let go of the radio."""
-        if self._api_standby is None:
+        reserve = self._reserve
+        if reserve is None:
             return
-        reserve = self._api_standby
         async with self._reserve_lock:
             try:
                 state = await self._hass.async_add_executor_job(reserve.status)
@@ -869,12 +915,12 @@ class TuyaLocalDevice(object):
                 _LOGGER.debug("%s Bluetooth read failed: %s %s", self.name, type(e), e)
                 return
             finally:
-                await self._release_reserve()
+                await self._release_reserve(reserve)
         self._remember_from_reserve((state or {}).get("dps") or {})
 
-    async def _release_reserve(self):
+    async def _release_reserve(self, reserve):
         try:
-            await self._hass.async_add_executor_job(self._api_standby.close)
+            await self._hass.async_add_executor_job(reserve.close)
         except Exception as e:
             _LOGGER.debug("%s Bluetooth close failed: %s %s", self.name, type(e), e)
 
@@ -1093,6 +1139,7 @@ def setup_device(hass: HomeAssistant, config: dict):
         manufacturer=config.get(CONF_MANUFACTURER),
         model=config.get(CONF_MODEL),
         ble=config.get(CONF_BLE),
+        link=config.get(CONF_LINK, LINK_AUTO),
     )
     hass.data[DOMAIN][get_device_id(config)] = {
         "device": device,

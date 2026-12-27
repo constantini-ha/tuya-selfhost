@@ -31,3 +31,9 @@ TUYA_RESPONSE_RESULT = "result"
 TUYA_RESPONSE_SUCCESS = "success"
 
 CONF_BLE = "ble"
+# How a Wi-Fi device is reached: Wi-Fi with Bluetooth behind it, or only one of the two.
+CONF_LINK = "link"
+LINK_AUTO = "auto"
+LINK_WIFI = "wifi"
+LINK_BLE = "ble"
+LINKS = (LINK_AUTO, LINK_WIFI, LINK_BLE)

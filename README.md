@@ -119,6 +119,8 @@ you see is the last thing sent. Full recipe in
 
 The gear at the top has a **Network** tab with one sub-tab per radio. **Wi-Fi**
 lists each device with its address and MAC, ready to block on the router.
+Under each one you choose how Home Assistant talks to it: Wi-Fi with Bluetooth
+behind it, Wi-Fi only, or Bluetooth only, which cuts Wi-Fi for that device.
 **Bluetooth** shows the Tuya radios Home Assistant hears right now, with their
 signal — a Wi-Fi device that also has Bluetooth appears there, since that is its
 reserve when Wi-Fi drops. **Zigbee** pairs and lists what hangs on Home

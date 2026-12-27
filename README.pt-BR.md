@@ -120,6 +120,8 @@ infravermelho não responde de volta, então o que aparece é o último comando 
 
 A engrenagem no topo tem a aba **Rede**, com uma sub-aba por rádio. **Wi-Fi**
 lista cada aparelho com endereço e MAC, pronto para bloquear no roteador.
+Em cada um você escolhe por onde o Home Assistant fala com ele: Wi-Fi com o
+Bluetooth de reserva, só Wi-Fi, ou só Bluetooth, que corta o Wi-Fi daquele aparelho.
 **Bluetooth** mostra os rádios Tuya que o Home Assistant está ouvindo agora,
 com o sinal — o aparelho de Wi-Fi que também tem Bluetooth aparece ali, porque
 essa é a reserva dele quando o Wi-Fi cai. **Zigbee** pareia e lista o que está

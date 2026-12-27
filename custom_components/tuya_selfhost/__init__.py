@@ -22,17 +22,20 @@ from homeassistant.util import slugify
 from .const import (
     CONF_DEVICE_CID,
     CONF_DEVICE_ID,
+    CONF_LINK,
     CONF_LOCAL_KEY,
     CONF_POLL_ONLY,
     CONF_PROTOCOL_VERSION,
     CONF_TYPE,
     DOMAIN,
+    LINK_AUTO,
 )
 from .device import async_delete_device, get_device_id, setup_device
 from .helpers.device_config import get_config
 from .helpers.discovery import async_start_discovery, async_stop_discovery
 from .ble.reserve import async_start_radios, async_stop_radios
 from .alexa_status import async_setup_alexa_status
+from .link import async_setup_link
 from .names import async_setup_names
 from .presses import async_setup_presses
 from .zigbee_joins import async_setup_zigbee_joins
@@ -1023,6 +1026,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry):
     await async_start_discovery(hass)
     await async_setup_remote_card(hass)
     async_setup_names(hass)
+    async_setup_link(hass)
     async_setup_alexa_status(hass)
     async_setup_presses(hass)
     async_setup_zigbee_joins(hass)
@@ -1117,12 +1121,21 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry):
     return True
 
 
+def _without_link(config: dict) -> dict:
+    return {key: value for key, value in config.items() if key != CONF_LINK}
+
+
 async def async_update_entry(hass: HomeAssistant, entry: ConfigEntry):
     _LOGGER.debug("Updating entry for device: %s", get_device_id(entry.data))
+    loaded = hass.data.get(LOADED_SETTINGS, {}).get(entry.entry_id)
+    current = {**entry.data, **entry.options}
     # A new name alone (a rename in the panel) needs no reconnect.
-    if hass.data.get(LOADED_SETTINGS, {}).get(entry.entry_id) == {
-        **entry.data,
-        **entry.options,
-    }:
+    if loaded == current:
+        return
+    runtime = hass.data.get(DOMAIN, {}).get(get_device_id(entry.data)) or {}
+    device = runtime.get("device")
+    if loaded and device and _without_link(loaded) == _without_link(current):
+        device.set_link(current.get(CONF_LINK, LINK_AUTO))
+        hass.data[LOADED_SETTINGS][entry.entry_id] = current
         return
     hass.config_entries.async_schedule_reload(entry.entry_id)

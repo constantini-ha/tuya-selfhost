@@ -10,7 +10,7 @@ def _entry(title, host, ble=None, cid=None, device_id=None):
     data = {"host": host, "device_id": device_id or title}
     if cid:
         data["device_cid"] = cid
-    return SimpleNamespace(title=title, data=data, options={"ble": ble} if ble else {})
+    return SimpleNamespace(entry_id=title, title=title, data=data, options={"ble": ble} if ble else {})
 
 
 def _heard(address, rssi):
@@ -83,3 +83,26 @@ def test_a_learned_reserve_shows_whether_it_can_be_used_yet():
         False,
     )
     assert ready["ready"] is True
+
+
+def test_two_devices_with_one_name_keep_a_row_each_and_say_their_link():
+    first = _entry("Lamp", "10.0.0.2", device_id="one", ble="AA:00:00:00:00:02")
+    second = _entry("Lamp", "10.0.0.3", device_id="two")
+    first.entry_id, second.entry_id = "one", "two"
+    first.options["link"] = "ble"
+    bluetooth = MagicMock()
+    bluetooth.async_discovered_service_info.return_value = [
+        _heard("AA:00:00:00:00:02", -60)
+    ]
+    bluetooth.async_scanner_count.return_value = 1
+    with (
+        patch.dict("sys.modules", {"homeassistant.components.bluetooth": bluetooth}),
+        patch("homeassistant.components.bluetooth", bluetooth, create=True),
+    ):
+        report = _bluetooth_report(
+            SimpleNamespace(data={}), [first, second], {"10.0.0.3": "AA:00:00:00:00:09"}
+        )
+    assert [(r["entry_id"], r["link"]) for r in report["radios"]] == [
+        ("one", "ble"),
+        ("two", "auto"),
+    ]
