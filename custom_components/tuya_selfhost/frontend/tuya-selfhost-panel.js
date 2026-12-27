@@ -1,7 +1,7 @@
 import { LANGUAGES, t } from "./i18n.js";
 import { AC_MODES, AC_TEMP_MODES, REMOTE_CSS, acIdOf, acSignature, acStateOf, renderAc } from "./ac.js";
 import { OUTLET_CSS, OUTLET_KINDS, deviceKind, keyOwnName, kindGlyph, loadOutletKinds, outletGlyph, outletKind,
-  outletNames, saveOutletKinds } from "./outlets.js";
+  outletNames, saveOutletKinds, tileGrid } from "./outlets.js";
 
 import { SCENE_CSS, SceneMethods } from "./scenes.js";
 import { AUTO_CSS, AutomationMethods } from "./automations.js";
@@ -103,8 +103,7 @@ ${REMOTE_CSS}
 .tools { display:flex; justify-content:center; gap:1px; margin-top:3px }
 .tools button { border:none; background:transparent; color:var(--secondary-text-color); cursor:pointer;
   font:inherit; font-size:11px; padding:1px 3px }
-.tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; padding:4px 0 }
-.tilewrap { text-align:center }
+.pad.tiles { padding-top:4px }
 .tile { width:100%; aspect-ratio:2/3; border-radius:18px; cursor:pointer; padding:0 0 14px;
   display:flex; align-items:flex-end; justify-content:center;
   border:1px solid var(--divider-color); transition:all .18s;
@@ -126,7 +125,7 @@ ${AUTO_CSS}
 .iconpick .face { width:22px; height:22px; --mdc-icon-size:22px }
 .dev .face { width:26px; height:26px;
   color:var(--state-icon-color, var(--primary-text-color)) }
-.actions { display:flex; justify-content:space-around; gap:8px; padding:16px 8px 4px;
+.actions { display:flex; justify-content:space-around; gap:8px; padding:16px 8px 14px;
   border-top:1px solid var(--divider-color); margin-top:16px }
 .action { display:flex; flex-direction:column; align-items:center; gap:6px; border:none;
   background:transparent; cursor:pointer; font:inherit; font-size:.78em;
@@ -3037,9 +3036,7 @@ class TuyaSelfhostPanel extends HTMLElement {
     // An emitter's page is a list of its remotes: everything you do to one of
     // them lives inside it, so nothing else belongs out here.
     if (gangs.length && !remote) {
-      const grid = document.createElement("div");
-      grid.className = "pad tiles";
-      grid.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
+      const grid = tileGrid(gangs.length, "pad tiles");
       const names = this._keyNames(entry, gangs);
       for (const item of gangs) {
         const state = this._hass.states[item.entity_id];

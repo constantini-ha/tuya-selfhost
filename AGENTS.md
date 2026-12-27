@@ -895,6 +895,9 @@ contradicts your instinct, trust the note.
   Even then flow tests end with "Lingering timer ... BaseHaScanner" teardown errors and
   `test_async_setup_entry_cleans_up_failed_device` (x2) and `test_options_flow_modifies_config`
   fail on main: compare against a stash of main before blaming a change.
+- The keys of a device are laid out by `tileGrid` in `outlets.js`, for the panel and the card:
+  up to three a row, four in two pairs, never wider than 150 px, a short row in the middle.
+  `~/ha-work/tools/pw-tuya-grid.mjs` measures the margins with 1 to 7 keys.
 - Copy feedback is Home Assistant's own toast: `_copy` fires `hass-notification` (bubbles,
   composed) with a fixed `id`, so a second copy rewrites the open toast instead of stacking
   one more (`notification-manager` skips the hide when the id matches). The network list

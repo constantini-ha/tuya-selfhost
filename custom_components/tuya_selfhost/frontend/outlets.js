@@ -102,7 +102,19 @@ export function deviceKind(hass, entryId, entityId) {
   return kindByName(device && device.model);
 }
 
+// Up to three keys a row, four in two pairs; a short row sits in the middle.
+export function tileGrid(count, className) {
+  const grid = document.createElement("div");
+  grid.className = className;
+  grid.style.setProperty("--cols", count === 4 ? 2 : Math.min(count, 3));
+  return grid;
+}
+
 export const OUTLET_CSS = `
+.tiles { display:flex; flex-wrap:wrap; justify-content:center; gap:14px; box-sizing:border-box;
+  margin:0 auto; max-width:calc(var(--cols) * 164px - 14px + 32px) }
+.tilewrap { text-align:center;
+  width:min(150px, calc((100% - (var(--cols) - 1) * 14px) / var(--cols))) }
 .face { width:30px; height:30px; --mdc-icon-size:30px; flex:none }
 svg.face { fill:currentColor }
 .tile .face { width:46px; height:46px; --mdc-icon-size:34px;

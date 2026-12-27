@@ -1,11 +1,10 @@
 import { t, tn } from "./i18n.js";
-import { OUTLET_CSS, deviceKind, loadOutletKinds, outletGlyph, outletNames } from "./outlets.js";
+import { OUTLET_CSS, deviceKind, loadOutletKinds, outletGlyph, outletNames, tileGrid } from "./outlets.js";
 import { lightColor, lightSummary } from "./light.js";
 
 const STYLE = `
   .pad { padding:16px }
-  .tiles { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; padding:4px 16px 0 }
-  .tilewrap { text-align:center }
+  .tiles { padding:16px 16px 0 }
   .tile { width:100%; aspect-ratio:2/3; border-radius:18px; cursor:pointer; padding:0 0 14px;
     display:flex; align-items:flex-end; justify-content:center; transition:all .18s;
     border:1px solid var(--divider-color);
@@ -398,8 +397,7 @@ class TuyaSelfhostDeviceCard extends HTMLElement {
       body.className = "body";
       card.appendChild(body);
 
-      const grid = document.createElement("div");
-      grid.className = "tiles";
+      const grid = tileGrid(this._gangs.length, "tiles");
       for (const id of this._gangs) {
         const state = this._hass.states[id];
         const on = state && state.state === "on";
