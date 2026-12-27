@@ -236,6 +236,10 @@ class TuyaLocalDevice(object):
         if self._api_standby is None and self._new_reserve is not None:
             self._api_standby = self._new_reserve(address)
 
+    def drop_reserve(self) -> None:
+        """Let go of a radio that turned out to be another device's."""
+        self._api_standby = None
+
     @property
     def is_responding(self):
         """Whether the device is still answering, not whether it ever did.

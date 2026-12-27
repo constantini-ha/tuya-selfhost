@@ -142,10 +142,20 @@ class Radios:
                 or not device_id
                 or config.get(CONF_DEVICE_CID)
                 or config.get(CONF_BLE)
-                or device_id in self.reserves
             ):
                 continue
-            self.expected[radio_address(mac)] = device_id
+            device = self._device(device_id)
+            # The saved address of a device that went quiet may be somebody else's by now.
+            if device is None or not device.is_responding:
+                continue
+            address = radio_address(mac)
+            if self.reserves.get(device_id) == address:
+                continue
+            if self.reserves.pop(device_id, None):
+                device.drop_reserve()
+                self._save()
+            self.expected = {k: v for k, v in self.expected.items() if v != device_id}
+            self.expected[address] = device_id
         self._listen()
 
     @callback
@@ -190,6 +200,10 @@ class Radios:
         if device_id is not None:
             self.adopt(device_id, address)
 
+    def _device(self, device_id: str):
+        runtime = (self.hass.data.get(DOMAIN) or {}).get(device_id) or {}
+        return runtime.get("device")
+
     @callback
     def adopt(self, device_id: str, address: str) -> None:
         self.expected.pop(address, None)
@@ -197,8 +211,7 @@ class Radios:
             return
         self.reserves[device_id] = address
         self._save()
-        runtime = (self.hass.data.get(DOMAIN) or {}).get(device_id) or {}
-        device = runtime.get("device")
+        device = self._device(device_id)
         _LOGGER.info(
             "%s also answers on Bluetooth at %s; keeping it as a reserve",
             device.name if device else device_id,

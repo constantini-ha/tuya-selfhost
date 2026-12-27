@@ -681,6 +681,10 @@ contradicts your instinct, trust the note.
   device to be fine and the integration to be the one at fault.
 
 
+- **ARP only names a radio while the device answers at that address.** After a DHCP
+  reshuffle the pump and the guard house lamp had learned the radios of the switches that
+  took their old addresses. Since 2026.12.4 only a responding device is paired, and a
+  learned radio that disagrees is dropped and learned again.
 - **The reserve is automatic** (`ble/reserve.py`, from 2026.11.73). Every 10 minutes ARP
   says which radio each Wi-Fi device should have (MAC plus one); one Bluetooth callback on
   service data `a201` adopts it the moment it is heard, attaches it to the running device

@@ -96,8 +96,10 @@ async def test_refresh_expects_the_radio_of_each_wifi_device(hass):
         MockConfigEntry(
             domain=DOMAIN, title=title, data=data, options=options
         ).add_to_hass(hass)
+    responding = {"device": MagicMock(is_responding=True)}
+    hass.data[DOMAIN] = {key: responding for key in ("fence", "manual", "off", "known")}
     radios = Radios(hass)
-    radios.reserves["known"] = "00:00:00:00:00:09"
+    radios.reserves["known"] = "AA:00:00:00:00:09"
     arp = {
         "10.0.0.4": "C4:82:E1:BC:A1:D1",
         "10.0.0.5": "AA:BB:CC:DD:EE:FE",
@@ -257,3 +259,28 @@ async def test_in_range_is_what_the_radio_hears_now(hass):
     bluetooth.async_address_present.return_value = True
     with patch.object(transport_module, "bluetooth", bluetooth):
         assert transport.in_range
+
+
+async def test_a_stale_address_does_not_lend_the_neighbours_radio(hass):
+    MockConfigEntry(
+        domain=DOMAIN, title="Pump", data={"device_id": "pump", "host": "10.0.0.4"}
+    ).add_to_hass(hass)
+    pump = MagicMock(is_responding=False)
+    hass.data[DOMAIN] = {"pump": {"device": pump}}
+    radios = Radios(hass)
+    arp = {"10.0.0.4": "C4:82:E1:BC:A1:D1"}
+    with patch(
+        "custom_components.tuya_selfhost.ble.reserve.arp_table", return_value=arp
+    ):
+        await radios.async_refresh()
+        assert radios.expected == {}
+
+        radios.reserves["pump"] = "A8:80:55:00:00:01"
+        await radios.async_refresh()
+        assert radios.reserves == {"pump": "A8:80:55:00:00:01"}
+
+        pump.is_responding = True
+        await radios.async_refresh()
+    pump.drop_reserve.assert_called_once()
+    assert radios.reserves == {}
+    assert radios.expected == {FENCE_RADIO: "pump"}
