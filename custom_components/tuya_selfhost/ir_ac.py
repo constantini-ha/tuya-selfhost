@@ -31,6 +31,9 @@ MODES = {"heat": 1, "dry": 2, "cool": 3, "fan_only": 7, "auto": 8}
 FANS = {"auto": 0, "low": 2, "medium": 3, "high": 5}
 # Byte 8 bits 3-5: 0 leaves the vanes still, 7 swings them, 1-5 are fixed positions.
 SWING_BITS = 0x38
+# Byte 6 bit 5: the "strong" key of the remote, always sent with the fan on high.
+TURBO_BIT = 0x20
+TURBO_MODES = ("cool", "heat")
 
 
 @dataclass
@@ -40,6 +43,7 @@ class AcState:
     temperature: int
     fan: str
     swing: bool = False
+    turbo: bool = False
 
 
 def _timings(code: str) -> list[int] | None:
@@ -76,6 +80,7 @@ def recognize(code: str) -> AcState | None:
         temperature=31 - (state[7] & 0x0F),
         fan=fan,
         swing=state[8] & SWING_BITS == SWING_BITS,
+        turbo=bool(state[6] & TURBO_BIT),
     )
 
 
@@ -87,10 +92,11 @@ def encode(template: str, wanted: AcState) -> str:
     state = _state_bytes(timings)
     temperature = min(MAX_TEMP, max(MIN_TEMP, int(wanted.temperature)))
     state[5] = (state[5] & ~0x04 & 0xFF) | (0x04 if wanted.power else 0)
-    state[6] = (state[6] & 0xF0) | MODES[wanted.mode]
+    turbo = TURBO_BIT if wanted.turbo else 0
+    state[6] = (state[6] & 0xD0) | turbo | MODES[wanted.mode]
     state[7] = (state[7] & 0xF0) | (31 - temperature)
     swing = SWING_BITS if wanted.swing else 0
-    state[8] = (state[8] & 0xC0) | swing | FANS[wanted.fan]
+    state[8] = (state[8] & 0xC0) | swing | FANS["high" if wanted.turbo else wanted.fan]
     state[13] = sum(state[:13]) & 0xFF
 
     spaces = [timings[SECOND_FRAME + 3 + 2 * i] for i in range(FRAME_BITS)]

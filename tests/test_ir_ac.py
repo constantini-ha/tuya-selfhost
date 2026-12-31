@@ -181,6 +181,47 @@ async def test_climate_swings_the_vanes_and_keeps_it():
     assert _sent(entity) == ir_ac.AcState(True, "cool", 18, "auto")
 
 
+async def test_turbo_forces_the_fan_and_gives_it_back():
+    entity = _entity()
+    await entity.async_set_preset_mode("boost")
+    entity.hass.services.async_call.assert_not_called()
+    await entity.async_set_fan_mode("low")
+    await entity.async_turn_on()
+    await entity.async_set_preset_mode("boost")
+    turbo = ir_ac.AcState(True, "cool", 20, "high", False, True)
+    assert _sent(entity) == turbo
+    command = entity.hass.services.async_call.call_args.args[2]["command"]
+    entity._on_code_sent("remote.blaster", "ac", None, command.removeprefix("b64:"))
+    assert (entity.preset_mode, entity.fan_mode) == ("boost", "low")
+    await entity.async_set_temperature(temperature=18)
+    assert _sent(entity).turbo is True
+    await entity.async_set_preset_mode("none")
+    assert _sent(entity) == ir_ac.AcState(True, "cool", 18, "low")
+
+
+@pytest.mark.parametrize("end", ["off", "dry", "fan"])
+async def test_turbo_ends_with_the_mode_the_fan_or_the_power(end):
+    entity = _entity()
+    await entity.async_turn_on()
+    await entity.async_set_preset_mode("boost")
+    if end == "fan":
+        await entity.async_set_fan_mode("medium")
+    else:
+        await entity.async_set_hvac_mode(HVACMode(end))
+    assert _sent(entity).turbo is False
+    assert entity.preset_mode == "none"
+
+
+def test_turbo_changes_only_its_bit_the_fan_and_the_checksum():
+    code = ir_ac.encode(
+        _code(COOL_20), ir_ac.AcState(True, "cool", 20, "low", turbo=True)
+    )
+    state = ir_ac._state_bytes(ir_ac._timings(code))
+    assert (state[6], state[8]) == (0x23, 0x05)
+    assert state[13] == sum(state[:13]) & 0xFF
+    assert state[:6] + state[7:8] + state[9:13] == [*COOL_20[:6], 0x0B, *COOL_20[9:13]]
+
+
 async def test_climate_does_not_switch_on_while_adjusting_off():
     entity = _entity()
     await entity.async_set_temperature(temperature=18)

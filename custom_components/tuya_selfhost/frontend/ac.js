@@ -5,6 +5,8 @@ export const AC_MODES = ["cool", "heat", "dry", "fan_only", "auto"];
 // Most units ignore the temperature while drying or only blowing; each unit can say otherwise.
 export const AC_TEMP_MODES = ["cool", "heat", "auto"];
 
+export const AC_TURBO_MODES = ["cool", "heat"];
+
 export const AC_MODE_ICONS = {
   cool: "mdi:snowflake",
   heat: "mdi:fire",
@@ -51,8 +53,8 @@ export const REMOTE_CSS = `
 .ac-row { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:12px }
 .ac-row.wide { grid-template-columns:1fr 1fr; margin-bottom:6px }
 .key.pillkey { aspect-ratio:auto; border-radius:16px; padding:12px 8px; font-size:11px }
-.key.full { grid-column:1 / -1 }
 .key:disabled { opacity:.4; cursor:default; transform:none }
+.key.pillkey.on { background:linear-gradient(180deg,#D9822B,#A85F18); color:#fff }
 .key.power.on { background:linear-gradient(180deg,#2E9E7A,#1F7559); color:#fff }
 `;
 
@@ -80,7 +82,7 @@ export function acStateOf(hass, controlId, acId) {
 }
 
 export function acSignature(state) {
-  return state ? [state.state, state.attributes.temperature, state.attributes.fan_mode, state.attributes.swing_mode].join("|") : "";
+  return state ? [state.state, state.attributes.temperature, state.attributes.fan_mode, state.attributes.swing_mode, state.attributes.preset_mode].join("|") : "";
 }
 
 export function renderAc(hass, state) {
@@ -89,6 +91,7 @@ export function renderAc(hass, state) {
   const gone = state.state === "unavailable" || state.state === "unknown";
   const on = !gone && state.state !== "off";
   const mode = on ? state.state : a.last_mode || "cool";
+  const turbo = on && a.preset_mode === "boost";
   const temp = a.temperature ?? a.min_temp;
   const counts = (a.temp_modes || AC_TEMP_MODES).includes(mode);
   const box = document.createElement("div");
@@ -104,7 +107,7 @@ export function renderAc(hass, state) {
   box.querySelector(".ac-line").textContent = gone
     ? _t("ac_unavailable")
     : on
-      ? `${_t("ac_mode_" + mode)} · ${_t("ac_fan_" + a.fan_mode)}`
+      ? `${_t("ac_mode_" + mode)} · ${_t(turbo ? "ac_turbo" : "ac_fan_" + a.fan_mode)}`
       : _t("ac_off");
 
   const call = (service, data = {}) =>
@@ -143,7 +146,7 @@ export function renderAc(hass, state) {
   modeKey.disabled = !on;
   const fanKey = key(
     "mdi:fan",
-    _t("ac_fan", { fan: gone || !a.fan_mode ? "—" : _t("ac_fan_" + a.fan_mode) }),
+    _t("ac_fan", { fan: gone || !a.fan_mode ? "—" : _t("ac_fan_" + (turbo ? "high" : a.fan_mode)) }),
     () => call("set_fan_mode", { fan_mode: fans[(fans.indexOf(a.fan_mode) + 1) % fans.length] }),
     "pillkey"
   );
@@ -154,8 +157,17 @@ export function renderAc(hass, state) {
       "mdi:arrow-oscillating",
       _t("ac_swing", { swing: gone || !a.swing_mode ? "—" : _t(swinging ? "ac_swing_on" : "ac_swing_off") }),
       () => call("set_swing_mode", { swing_mode: swinging ? "off" : "on" }),
-      "pillkey full"
+      "pillkey"
     ));
+    const turboKey = key(
+      "mdi:rocket-launch",
+      _t("ac_turbo"),
+      () => call("set_preset_mode", { preset_mode: turbo ? "none" : "boost" }),
+      turbo ? "pillkey on" : "pillkey"
+    );
+    turboKey.setAttribute("aria-pressed", String(turbo));
+    turboKey.disabled = !on || !AC_TURBO_MODES.includes(mode);
+    wide.append(turboKey);
   }
   if (gone) for (const b of box.querySelectorAll("button")) b.disabled = true;
   return box;

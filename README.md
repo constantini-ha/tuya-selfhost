@@ -111,7 +111,7 @@ signal, recorded and replayed.
 
 **Air conditioners.** When a learned key is a protocol the integration can read
 (TCL112 so far: TCL, Agratto and other TCL-made units), the remote turns into a
-real air conditioner: temperature −/+, mode, fan, vane swing and power on the remote page, and a
+real air conditioner: temperature −/+, mode, fan, vane swing, turbo and power on the remote page, and a
 `climate` entity for dashboards, automations and voice. One learned key is enough;
 every other combination is written from it. Infrared does not answer back, so what
 you see is the last thing sent. Full recipe in

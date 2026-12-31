@@ -313,6 +313,11 @@ contradicts your instinct, trust the note.
   1-5 fixed positions (IRremoteESP8266 `SwingV`). The entity offers only on/off
   (`swing_mode`), so a code with a fixed position reads as off. Left-right vanes are
   byte 12 bit 3 (`SwingH`), not offered. No learned code had swing in it.
+- **Turbo (2026.12.10).** Byte 6 bit 5, the remote's "strong"/"turbo" key, exposed as
+  `preset_mode` boost/none. The code carries fan High; the entity keeps the earlier
+  speed to go back to. Only in cool and heat; changing the mode or the fan, or turning
+  off, ends it. IRremoteESP8266 also turns the swing on with it; we leave the swing
+  as chosen. Not learned from the owner's remote, so it comes from the library alone.
 - **Per-unit air conditioner settings (2026.11.92).** The TCL112 code carries the
   temperature in every mode (IRremoteESP8266 never drops it; its only per-mode rule is
   Fan mode forcing fan High), but units ignore it in some modes — the owner's Agratto
