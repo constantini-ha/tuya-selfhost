@@ -54,6 +54,18 @@ def test_writes_every_mode_fan_and_temperature():
                 assert ir_ac.recognize(ir_ac.encode(template, wanted)) == wanted
 
 
+def test_swing_changes_only_its_bits_and_the_checksum():
+    still = ir_ac.AcState(True, "cool", 20, "high")
+    swinging = ir_ac.AcState(True, "cool", 20, "high", True)
+    codes = [ir_ac.encode(_code(COOL_20), s) for s in (still, swinging)]
+    before, after = (ir_ac._state_bytes(ir_ac._timings(c)) for c in codes)
+    assert ir_ac.recognize(codes[1]) == swinging
+    assert (before[8], after[8]) == (0x05, 0x3D)
+    assert after[13] == sum(after[:13]) & 0xFF
+    assert before[:8] + before[9:13] == after[:8] + after[9:13]
+    assert ir_ac.encode(codes[1], still) == codes[0]
+
+
 def test_off_keeps_the_rest_of_the_state():
     code = ir_ac.encode(_code(COOL_20), ir_ac.AcState(False, "cool", 22, "high"))
     assert ir_ac.recognize(code) == ir_ac.AcState(False, "cool", 22, "high")
@@ -156,6 +168,19 @@ async def test_climate_sends_the_whole_state():
     assert entity.hvac_mode == HVACMode.OFF
 
 
+async def test_climate_swings_the_vanes_and_keeps_it():
+    entity = _entity()
+    assert entity.swing_mode == "off"
+    await entity.async_set_swing_mode("on")
+    entity.hass.services.async_call.assert_not_called()
+    await entity.async_turn_on()
+    assert _sent(entity) == ir_ac.AcState(True, "cool", 20, "auto", True)
+    await entity.async_set_temperature(temperature=18)
+    assert _sent(entity).swing is True
+    await entity.async_set_swing_mode("off")
+    assert _sent(entity) == ir_ac.AcState(True, "cool", 18, "auto")
+
+
 async def test_climate_does_not_switch_on_while_adjusting_off():
     entity = _entity()
     await entity.async_set_temperature(temperature=18)
@@ -176,7 +201,12 @@ async def test_restores_the_last_state():
     entity = _entity()
     last = Mock(
         state="off",
-        attributes={"temperature": 23, "fan_mode": "medium", "last_mode": "heat"},
+        attributes={
+            "temperature": 23,
+            "fan_mode": "medium",
+            "swing_mode": "on",
+            "last_mode": "heat",
+        },
     )
     with (
         patch.object(
@@ -191,7 +221,7 @@ async def test_restores_the_last_state():
         "medium",
     )
     await entity.async_turn_on()
-    assert _sent(entity) == ir_ac.AcState(True, "heat", 23, "medium")
+    assert _sent(entity) == ir_ac.AcState(True, "heat", 23, "medium", True)
 
     entity = _entity()
     last = Mock(state="dry", attributes={})

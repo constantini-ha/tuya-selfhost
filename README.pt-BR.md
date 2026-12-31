@@ -112,7 +112,7 @@ sinal, gravado e repetido.
 
 **Ar-condicionado.** Quando uma tecla aprendida está num protocolo que a integração
 sabe ler (por enquanto TCL112: TCL, Agratto e outros fabricados pela TCL), o controle
-vira um ar-condicionado de verdade: temperatura −/+, modo, ventilação e liga/desliga
+vira um ar-condicionado de verdade: temperatura −/+, modo, ventilação, oscilação das pás e liga/desliga
 na página do controle, e uma entidade `climate` para painéis, automações e voz. Uma
 tecla aprendida basta; todas as outras combinações são escritas a partir dela. O
 infravermelho não responde de volta, então o que aparece é o último comando enviado. Receita completa em

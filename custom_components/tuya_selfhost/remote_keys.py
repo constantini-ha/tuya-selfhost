@@ -11,6 +11,8 @@ from typing import Any
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.components.climate import (
+    SWING_OFF,
+    SWING_ON,
     ClimateEntity,
     ClimateEntityFeature,
     HVACMode,
@@ -205,9 +207,11 @@ class RemoteAirConditioner(ClimateEntity, RestoreEntity):
     _attr_max_temp = MAX_TEMP
     _attr_hvac_modes = [HVACMode.OFF, *HVAC_MODES]
     _attr_fan_modes = ["auto", "low", "medium", "high"]
+    _attr_swing_modes = [SWING_OFF, SWING_ON]
     _attr_supported_features = (
         ClimateEntityFeature.TARGET_TEMPERATURE
         | ClimateEntityFeature.FAN_MODE
+        | ClimateEntityFeature.SWING_MODE
         | ClimateEntityFeature.TURN_ON
         | ClimateEntityFeature.TURN_OFF
     )
@@ -227,6 +231,7 @@ class RemoteAirConditioner(ClimateEntity, RestoreEntity):
         self._attr_hvac_mode = HVACMode.OFF
         self._attr_target_temperature = learned.temperature
         self._attr_fan_mode = learned.fan
+        self._attr_swing_mode = SWING_ON if learned.swing else SWING_OFF
         self._attr_icon = "mdi:air-conditioner"
         self.entity_id = "climate." + slugify(f"{OBJECT_ID_PREFIX} {control['name']}")
 
@@ -265,6 +270,8 @@ class RemoteAirConditioner(ClimateEntity, RestoreEntity):
             self._attr_target_temperature = int(temperature)
         if last.attributes.get("fan_mode") in self._attr_fan_modes:
             self._attr_fan_mode = last.attributes["fan_mode"]
+        if last.attributes.get("swing_mode") in self._attr_swing_modes:
+            self._attr_swing_mode = last.attributes["swing_mode"]
 
     @callback
     def _on_code_sent(self, remote_id, device, _name, code) -> None:
@@ -282,6 +289,7 @@ class RemoteAirConditioner(ClimateEntity, RestoreEntity):
         )
         self._attr_target_temperature = state.temperature
         self._attr_fan_mode = state.fan
+        self._attr_swing_mode = SWING_ON if state.swing else SWING_OFF
         self.async_write_ha_state()
 
     @property
@@ -300,6 +308,7 @@ class RemoteAirConditioner(ClimateEntity, RestoreEntity):
                 self._mode,
                 int(self._attr_target_temperature),
                 self._attr_fan_mode,
+                self._attr_swing_mode == SWING_ON,
             ),
         )
         await self.hass.services.async_call(
@@ -346,6 +355,12 @@ class RemoteAirConditioner(ClimateEntity, RestoreEntity):
 
     async def async_set_fan_mode(self, fan_mode: str) -> None:
         self._attr_fan_mode = fan_mode
+        if self._attr_hvac_mode != HVACMode.OFF:
+            await self._send(True)
+        self.async_write_ha_state()
+
+    async def async_set_swing_mode(self, swing_mode: str) -> None:
+        self._attr_swing_mode = swing_mode
         if self._attr_hvac_mode != HVACMode.OFF:
             await self._send(True)
         self.async_write_ha_state()

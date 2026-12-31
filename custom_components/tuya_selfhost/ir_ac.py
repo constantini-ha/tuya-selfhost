@@ -29,6 +29,8 @@ MAX_TEMP = 31
 
 MODES = {"heat": 1, "dry": 2, "cool": 3, "fan_only": 7, "auto": 8}
 FANS = {"auto": 0, "low": 2, "medium": 3, "high": 5}
+# Byte 8 bits 3-5: 0 leaves the vanes still, 7 swings them, 1-5 are fixed positions.
+SWING_BITS = 0x38
 
 
 @dataclass
@@ -37,6 +39,7 @@ class AcState:
     mode: str
     temperature: int
     fan: str
+    swing: bool = False
 
 
 def _timings(code: str) -> list[int] | None:
@@ -72,6 +75,7 @@ def recognize(code: str) -> AcState | None:
         mode=mode,
         temperature=31 - (state[7] & 0x0F),
         fan=fan,
+        swing=state[8] & SWING_BITS == SWING_BITS,
     )
 
 
@@ -85,7 +89,8 @@ def encode(template: str, wanted: AcState) -> str:
     state[5] = (state[5] & ~0x04 & 0xFF) | (0x04 if wanted.power else 0)
     state[6] = (state[6] & 0xF0) | MODES[wanted.mode]
     state[7] = (state[7] & 0xF0) | (31 - temperature)
-    state[8] = (state[8] & 0xF8) | FANS[wanted.fan]
+    swing = SWING_BITS if wanted.swing else 0
+    state[8] = (state[8] & 0xC0) | swing | FANS[wanted.fan]
     state[13] = sum(state[:13]) & 0xFF
 
     spaces = [timings[SECOND_FRAME + 3 + 2 * i] for i in range(FRAME_BITS)]

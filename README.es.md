@@ -113,7 +113,7 @@ señal, grabada y repetida.
 
 **Aire acondicionado.** Cuando una tecla aprendida está en un protocolo que la
 integración sabe leer (por ahora TCL112: TCL, Agratto y otros fabricados por TCL),
-el mando se convierte en un aire acondicionado de verdad: temperatura −/+, modo,
+el mando se convierte en un aire acondicionado de verdad: temperatura −/+, modo, oscilación de las lamas,
 ventilación y encendido en la página del mando, y una entidad `climate` para paneles,
 automatizaciones y voz. Basta una tecla aprendida; todas las demás combinaciones se
 escriben a partir de ella. El infrarrojo no responde, así que lo que ves es lo último

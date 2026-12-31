@@ -309,6 +309,10 @@ contradicts your instinct, trust the note.
   or the screenshot comes out unstyled. The card draws the remote page itself when
   the control has an air conditioner, without the taught keys; otherwise it is
   the old flat key grid.
+- **Swing (2026.12.9).** Byte 8 bits 3-5 move the vertical vanes: 0 still, 7 swinging,
+  1-5 fixed positions (IRremoteESP8266 `SwingV`). The entity offers only on/off
+  (`swing_mode`), so a code with a fixed position reads as off. Left-right vanes are
+  byte 12 bit 3 (`SwingH`), not offered. No learned code had swing in it.
 - **Per-unit air conditioner settings (2026.11.92).** The TCL112 code carries the
   temperature in every mode (IRremoteESP8266 never drops it; its only per-mode rule is
   Fan mode forcing fan High), but units ignore it in some modes — the owner's Agratto
