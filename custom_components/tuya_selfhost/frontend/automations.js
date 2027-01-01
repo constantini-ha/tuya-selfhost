@@ -429,9 +429,7 @@ export const AutomationMethods = {
       box.append(
         this._select(this._t("scene_pick_device"), targets.map((item) => [item.id, item.title]),
           picking.device, (value) => { picking.device = value; picking.entity = null; }),
-        this._select(this._t("scene_pick_entity"),
-          target.items.map((item) => [item.entity_id, this._shortName(item.entity_id, target.title)]),
-          picking.entity, (value) => { picking.entity = value; }),
+        ...this._keySelect(target, picking.entity, (value) => { picking.entity = value; }),
         this._select(this._t(when ? "auto_pick_change" : "auto_pick_state"),
           ["on", "off"].map((to) => [to, this._t(prefix + to)]),
           picking.to, (value) => { picking.to = value; })

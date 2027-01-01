@@ -376,6 +376,14 @@ export const SceneMethods = {
     return node;
   },
 
+  // A device whose only key has its own name leaves nothing to choose.
+  _keySelect(target, value, onChange) {
+    const keys = target.items.map((item) =>
+      [item.entity_id, this._shortName(item.entity_id, target.title)]);
+    if (keys.length === 1 && keys[0][1] === target.title) return [];
+    return [this._select(this._t("scene_pick_entity"), keys, value, onChange)];
+  },
+
   _rowTool(icon, label, onClick, off) {
     const button = document.createElement("button");
     button.className = "icon";
@@ -493,9 +501,7 @@ export const SceneMethods = {
       box.append(
         select(this._t("scene_pick_device"), targets.map((item) => [item.id, item.title]),
           adding.device, (value) => { adding.device = value; adding.entity = null; }),
-        select(this._t("scene_pick_entity"),
-          target.items.map((item) => [item.entity_id, this._shortName(item.entity_id, target.title)]),
-          adding.entity, (value) => { adding.entity = value; }),
+        ...this._keySelect(target, adding.entity, (value) => { adding.entity = value; }),
         select(this._t("scene_pick_act"), acts.map((act) => [act, this._t("scene_act_" + act)]),
           adding.act, (value) => { adding.act = value; })
       );
